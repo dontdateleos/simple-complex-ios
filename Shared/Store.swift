@@ -1,0 +1,53 @@
+import Foundation
+import SwiftData
+
+/// One database shared by the app and the widget through the app group.
+enum Store {
+    static let appGroup = "group.com.jordandf.simplecomplex"
+
+    static let container: ModelContainer = {
+        let schema = Schema([Mode.self, Project.self, TaskItem.self, Session.self])
+        let config = ModelConfiguration(schema: schema, groupContainer: .identifier(appGroup))
+        do {
+            return try ModelContainer(for: schema, configurations: config)
+        } catch {
+            // Fall back to a local store rather than crash if the group container is unavailable.
+            return try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema))
+        }
+    }()
+
+    static let defaults: UserDefaults = UserDefaults(suiteName: appGroup) ?? .standard
+
+    @MainActor
+    static func seedIfNeeded(_ ctx: ModelContext) {
+        let count = (try? ctx.fetchCount(FetchDescriptor<Mode>())) ?? 0
+        guard count == 0 else { return }
+        let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
+        let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
+        let admin = Mode(name: "Admin", colorHex: "#E6987A", order: 2)
+        let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 3)
+        [work, build, admin, off].forEach(ctx.insert)
+        ctx.insert(Project(modeID: build.id, name: "Uptempo", goal: "New Year 2027 launch", order: 0))
+        ctx.insert(Project(modeID: build.id, name: "Print Run", order: 1))
+        try? ctx.save()
+        Clock.activeModeID = build.id
+    }
+
+    @MainActor
+    static func modes(_ ctx: ModelContext) -> [Mode] {
+        (try? ctx.fetch(FetchDescriptor<Mode>(sortBy: [SortDescriptor(\.order)]))) ?? []
+    }
+
+    @MainActor
+    static func mode(_ id: UUID?, _ ctx: ModelContext) -> Mode? {
+        guard let id else { return nil }
+        var d = FetchDescriptor<Mode>(predicate: #Predicate { $0.id == id })
+        d.fetchLimit = 1
+        return try? ctx.fetch(d).first
+    }
+
+    @MainActor
+    static func projects(_ ctx: ModelContext) -> [Project] {
+        (try? ctx.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.order)]))) ?? []
+    }
+}

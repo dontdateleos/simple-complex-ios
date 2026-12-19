@@ -1,0 +1,54 @@
+# simple complex (iOS)
+
+A native SwiftUI version of the simple complex prototype: switch between modes (Work, Build, Admin, Off), keep a task list for each, and let the clock show where your time went.
+
+Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful of small fixes on the first build (see the end of this file).
+
+## Get it running
+
+1. Install XcodeGen, which turns `project.yml` into an Xcode project:
+   `brew install xcodegen`
+2. In this folder, run `xcodegen generate`. Then open `SimpleComplex.xcodeproj`.
+3. In Xcode, select the **SimpleComplex** target → Signing & Capabilities → choose your Team. Do the same for **SimpleComplexWidgets**.
+   - If `com.jordandf.simplecomplex` or the app group `group.com.jordandf.simplecomplex` is taken, change them in `project.yml`, in `Store.appGroup` (Shared/Store.swift), and in both entitlements, then run `xcodegen generate` again.
+4. Run it on your iPhone. Live Activities, Focus Filters and Apple Intelligence don't work fully in the simulator.
+
+## What's in it
+
+| | |
+|---|---|
+| **Focus screen** | The mode's colour fills the top half, with a drifting blob (faster while the clock runs), a big timer, an "of 60m" block pill, play/pause, and ringed mode dots. Tap a dot or swipe sideways to switch. Tasks sit on the sheet below. |
+| **Rings** | Each dot's ring fills with today's time in that mode, toward its daily target or your block. |
+| **Tasks** | Tap the circle to tick, tap the text to edit, long-press to move or delete. Done tasks stay until midnight, then live on in History. |
+| **Quick capture** | **+** at the top. One task per line. Headings like `Admin:` send the lines below to that mode. With Apple Intelligence, **Sort** puts each task into the right mode and project on the device, and you can tap a row to move it before adding. |
+| **Time & history** | Tap the handle or **Time and history ↑**: today's strip and totals, sessions you can delete, this week, the weekly recap (shareable), and every past day, filterable by mode. |
+| **Modes** | ••• : name, colour, projects with goals, an optional daily target, and auto-switch times. |
+| **Auto-switch** | At each time, the app switches mode and starts the clock. It runs when the app opens or is open, so it catches up. For switching while the app is closed, use a Focus (below). |
+
+## iOS integrations
+
+- **Focus Filter (the app follows your Focus).** Settings → Focus → Work → Focus Filters → Add Filter → simple complex → pick Work. When that Focus turns on (by schedule, location or by hand), the app switches mode and starts the clock, even if it's closed. Apple doesn't let apps turn a Focus on themselves, so this way round is the reliable one.
+- **Siri, Spotlight and Shortcuts.** Works with no setup: "Start Build in simple complex", "Pause simple complex", "Add a task to simple complex". All three are Shortcuts actions too. For example, a shortcut that runs *Set Focus → Work* and then *Start mode → Work* can go on your Action button.
+- **Home Screen widget.** Small: mode, timer or today's time, ring, play/pause. Medium: also all your modes, and tapping one switches. Lock Screen: a ring gauge or the timer.
+- **Live Activity.** While the clock runs, the mode colour and timer show on the Lock Screen and in the Dynamic Island, with a pause button.
+- **Link.** `simplecomplex://mode/build` switches to Build and starts the clock (useful in Shortcuts automations).
+
+## Files
+
+- `Shared/`: compiled into both the app and the widget. Models (SwiftData), the shared store (app group), the clock (state, sessions, auto-switch, Live Activity), App Intents, colours.
+- `App/`: screens, plus the Focus Filter, Siri phrases and the Apple Intelligence sorter.
+- `Widgets/`: the Home/Lock Screen widget and the Live Activity.
+
+## Not done yet
+
+- iCloud sync between devices: SwiftData can do it with a CloudKit container. The models already use defaults so they're ready for it.
+- Moving data over from the web prototype.
+- An app icon (the asset slot is empty).
+- A share extension, so you can share straight from Grok. For now, copy and paste into Capture, or use the *Add task* Shortcuts action from the share sheet.
+- Undo, and editing past time.
+
+## If the first build fails
+
+The code hasn't been compiled. The likely spots are newer APIs: FoundationModels in `Sorter.swift`, the Focus Filter in `FocusAndShortcuts.swift`, and Swift concurrency warnings around `@MainActor`. The quickest fix is to open this folder in Claude Code and ask it to run
+`xcodebuild -scheme SimpleComplex -destination 'generic/platform=iOS' build`
+and fix the errors until it builds.

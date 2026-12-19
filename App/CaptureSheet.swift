@@ -1,0 +1,196 @@
+import SwiftUI
+import SwiftData
+
+/// Add tasks to any mode without touching the clock. Paste a list from Grok:
+/// headings like "Admin:" route the lines under them, or Apple Intelligence sorts them.
+struct CaptureSheet: View {
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var app
+    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(sort: \Project.order) private var projects: [Project]
+
+    let defaultMode: UUID?
+    let defaultProject: UUID?
+
+    @State private var text = ""
+    @State private var mode: UUID?
+    @State private var project: UUID?
+    @State private var preview: [Draft]?
+    @State private var sorting = false
+    @State private var note = ""
+    @FocusState private var focused: Bool
+
+    struct Draft: Identifiable {
+        let id = UUID()
+        var title: String
+        var mode: UUID
+        var project: UUID?
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("One task per line. Paste a list from Grok or anywhere.")
+                        .font(.footnote).foregroundStyle(Color.mute)
+
+                    TextEditor(text: $text)
+                        .focused($focused)
+                        .frame(minHeight: 110)
+                        .scrollContentBackground(.hidden)
+                        .padding(10)
+                        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                        .onChange(of: text) { _, _ in preview = nil; note = "" }
+
+                    if let preview {
+                        VStack(spacing: 0) {
+                            ForEach(preview) { d in
+                                Button { cycle(d.id) } label: {
+                                    HStack(spacing: 10) {
+                                        Circle().fill(color(d.mode)).frame(width: 12, height: 12)
+                                        Text(d.title).frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(label(d)).font(.footnote).foregroundStyle(Color.mute)
+                                    }
+                                    .frame(minHeight: 46)
+                                    .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Text("Tap a task to move it to the next mode.").font(.footnote).foregroundStyle(Color.mute)
+                    } else {
+                        chips(modes.map { (Optional($0.id), $0.name, Optional($0.colorHex)) }, selected: mode) { mode = $0; project = nil }
+                        let ps = projects.filter { $0.modeID == mode }
+                        if !ps.isEmpty {
+                            chips([(UUID?.none, "No project", String?.none)] + ps.map { (Optional($0.id), $0.name, String?.none) }, selected: project) { project = $0 }
+                        }
+                    }
+
+                    if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.mute) }
+
+                    HStack(spacing: 10) {
+                        if Sorter.isAvailable && preview == nil && parsed().count > 1 {
+                            Button { Task { await sort() } } label: {
+                                Text(sorting ? "Sorting…" : "Sort with Apple Intelligence")
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(sorting)
+                        }
+                        Button(action: add) {
+                            let n = preview?.count ?? parsed().count
+                            Text(n > 1 ? "Add \(n) tasks" : "Add").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.ink)
+                        .foregroundStyle(Color.paper)
+                    }
+                    .padding(.top, 6)
+                }
+                .padding(20)
+            }
+            .background(Color.paper)
+            .navigationTitle("Capture")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } }
+            }
+        }
+        .onAppear {
+            mode = defaultMode ?? modes.first?.id
+            project = defaultProject
+            focused = true
+        }
+    }
+
+    // MARK: Parsing
+
+    /// Lines become tasks. A line like "Admin:" or "# Admin" sends the lines after it to that mode.
+    private func parsed() -> [Draft] {
+        guard let start = mode else { return [] }
+        var cur = start
+        var curProject = project
+        var out: [Draft] = []
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            let bare = line.trimmingCharacters(in: CharacterSet(charactersIn: "#*: ")).lowercased()
+            if (line.hasSuffix(":") || line.hasPrefix("#")), let m = modes.first(where: { $0.name.lowercased() == bare }) {
+                cur = m.id; curProject = nil; continue
+            }
+            let t = CaptureParser.clean(line)
+            if !t.isEmpty { out.append(Draft(title: t, mode: cur, project: cur == start ? curProject : nil)) }
+        }
+        return out
+    }
+
+    private func sort() async {
+        let drafts = parsed()
+        sorting = true; note = ""
+        defer { sorting = false }
+        let catalog = modes.map { m in (m.name, projects.filter { $0.modeID == m.id }.map(\.name)) }
+        do {
+            let result = try await Sorter.sort(drafts.map(\.title), modes: catalog)
+            preview = drafts.enumerated().map { i, d in
+                guard i < result.count else { return d }
+                let r = result[i]
+                let m = modes.first { $0.name.lowercased() == r.mode.lowercased() }?.id ?? d.mode
+                let p = projects.first { $0.modeID == m && $0.name.lowercased() == r.project.lowercased() }?.id
+                return Draft(title: r.text.isEmpty ? d.title : r.text, mode: m, project: p)
+            }
+        } catch {
+            note = "Couldn't sort right now. You can still add them to one mode."
+        }
+    }
+
+    private func cycle(_ id: UUID) {
+        guard var list = preview, let i = list.firstIndex(where: { $0.id == id }),
+              let j = modes.firstIndex(where: { $0.id == list[i].mode }) else { return }
+        list[i].mode = modes[(j + 1) % modes.count].id
+        list[i].project = nil
+        preview = list
+    }
+
+    private func add() {
+        let items = preview ?? parsed()
+        guard !items.isEmpty else { focused = true; return }
+        let now = Date.now
+        for (i, d) in items.enumerated() {
+            ctx.insert(TaskItem(modeID: d.mode, projectID: d.project, title: d.title, createdAt: now.addingTimeInterval(Double(i) / 1000)))
+        }
+        try? ctx.save()
+        let names = Array(Set(items.map { name($0.mode) })).sorted()
+        app.show("Added \(items.count) task\(items.count == 1 ? "" : "s") to \(names.joined(separator: ", "))")
+        dismiss()
+    }
+
+    // MARK: Bits
+
+    private func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
+    private func name(_ id: UUID) -> String { modes.first { $0.id == id }?.name ?? "" }
+    private func label(_ d: Draft) -> String {
+        let p = projects.first { $0.id == d.project }?.name
+        return name(d.mode) + (p.map { " · \($0)" } ?? "")
+    }
+
+    private func chips(_ items: [(UUID?, String, String?)], selected: UUID?, pick: @escaping (UUID?) -> Void) -> some View {
+        FlowLayout(spacing: 8) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let on = item.0 == selected
+                Button { pick(item.0) } label: {
+                    HStack(spacing: 6) {
+                        if let hex = item.2 { Circle().fill(Color(hex: hex)).frame(width: 12, height: 12) }
+                        Text(item.1)
+                    }
+                    .font(.subheadline)
+                    .fontWeight(on ? .semibold : .regular)
+                    .padding(.horizontal, 12).frame(minHeight: 40)
+                    .foregroundStyle(on ? Color.ink : Color.mute)
+                    .overlay(Capsule().stroke(on ? Color.ink : Color.line))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}

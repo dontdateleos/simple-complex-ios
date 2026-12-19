@@ -1,0 +1,68 @@
+name: SimpleComplex
+options:
+  bundleIdPrefix: com.jordandf
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""            # set your Apple team ID here, or pick it in Xcode
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+
+targets:
+  SimpleComplex:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: simple complex
+        UILaunchScreen: {}
+        NSSupportsLiveActivities: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.jordandf.simplecomplex
+            CFBundleURLSchemes: [simplecomplex]
+    entitlements:
+      path: App/SimpleComplex.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.jordandf.simplecomplex
+    dependencies:
+      - target: SimpleComplexWidgets
+
+  SimpleComplexWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex.widgets
+        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: simple complex
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/SimpleComplexWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.jordandf.simplecomplex
