@@ -32,6 +32,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
 
+      - name: Summarise compile steps and warnings
+        if: always()
+        run: |
+          [ -f build.log ] || exit 0
+          echo "Swift files compiled per target:"
+          grep -E "^SwiftCompile " build.log | grep -oE "\(in target '[^']+'" | sort | uniq -c || true
+          echo "Distinct warnings: $(grep -E 'warning:' build.log | sort -u | wc -l)"
+          grep -E "warning:" build.log | sed "s#$GITHUB_WORKSPACE/##" | sort -u | head -200 || true
+
       - name: Keep the full log
         if: always()
         uses: actions/upload-artifact@v4
