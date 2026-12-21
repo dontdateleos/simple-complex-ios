@@ -79,6 +79,13 @@ enum Shots {
         }
         try? ctx.save()
 
+        // One waiting Grok suggestion, so the card shows on the task sheet.
+        GrokLink.shared.suggestions = [
+            Suggestion(id: "shot-1", type: "add_tasks",
+                       payload: .init(mode: "Build", project: "Website", tasks: ["Write the FAQ", "Compress the hero image"]),
+                       note: "Both are small, and the site goes live Friday.", from_label: "Grok", created_at: nil),
+        ]
+
         let wanted = (arg("-shotMode") ?? "Build").lowercased()
         Clock.activeModeID = (modes.first { $0.name.lowercased() == wanted } ?? build).id
         if let m = arg("-shotRunning").flatMap(Int.init) {

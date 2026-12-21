@@ -41,7 +41,7 @@ enum Palette {
 
     /// The drifting blob: a touch lighter than the mode colour (or darker, on light colours).
     static func tint(_ hex: String) -> Color {
-        isLight(hex) ? Color(hex: hex).mix(with: .black, by: 0.06) : Color(hex: hex).mix(with: .white, by: 0.12)
+        isLight(hex) ? Color(hex: hex).mix(with: .black, by: 0.09) : Color(hex: hex).mix(with: .white, by: 0.15)
     }
 }
 

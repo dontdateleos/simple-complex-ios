@@ -140,7 +140,7 @@ struct SuggestionCards: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(s.sender) suggests").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
             HStack(spacing: 8) {
-                if let c = s.color { Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
+                if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
                 Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
             }
             let lines = link.lines(s)

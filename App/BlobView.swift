@@ -31,7 +31,7 @@ struct BlobShape: Shape {
         let base = min(rect.width, rect.height) / 2
         let pts: [CGPoint] = (0..<n).map { i in
             let a = Double(i) / Double(n) * 2 * .pi
-            let wobble = 1 + 0.045 * sin(time * 1.3 + Double(i) * 1.7) + 0.03 * cos(time * 0.9 + Double(i) * 2.3)
+            let wobble = 1 + 0.12 * sin(time * 1.3 + Double(i) * 1.7) + 0.08 * cos(time * 0.9 + Double(i) * 2.3)
             let r = base * wobble
             return CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r)
         }

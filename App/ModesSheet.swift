@@ -84,8 +84,8 @@ private struct ModeEditor: View {
                 Button { move(1) } label: { Image(systemName: "arrow.down") }.disabled(isLast).buttonStyle(.borderless)
             }
 
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+            // Two rows of six, so every colour shows.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 12) {
                     ForEach(Palette.swatches, id: \.self) { hex in
                         Button { mode.colorHex = hex; Clock.changed(ctx) } label: {
                             Circle().fill(Color(hex: hex)).frame(width: 30, height: 30)
@@ -94,10 +94,8 @@ private struct ModeEditor: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Colour \(hex)")
                     }
-                }
-                .padding(4)
             }
-            .scrollIndicators(.hidden)
+            .padding(.vertical, 6)
 
             ForEach(projects) { p in ProjectRow(project: p) }
             Button {
@@ -136,6 +134,8 @@ private struct ModeEditor: View {
         } footer: {
             if mode.targetMinutes == 0 { Text("With no target, the ring fills to your focus block.") }
         }
+        // The mode's own colour for its buttons (ink for pale ones), never system blue.
+        .tint(Palette.isLight(mode.colorHex) ? Color.ink : Color(hex: mode.colorHex))
     }
 
     private func timeBinding(_ i: Int) -> Binding<Date> {

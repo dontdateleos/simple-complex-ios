@@ -115,11 +115,15 @@ struct FocusView: View {
                         .minimumScaleFactor(0.45)
                         .contentTransition(.opacity)
 
-                    timerRow(running: running, elapsed: elapsed, block: block, on: on)
+                    let todayHere = current.map { totals[$0.id] ?? 0 } ?? 0
+                    let goal = current.map { Clock.goal(for: $0) } ?? block
+                    timerRow(running: running, elapsed: elapsed, block: block, today: todayHere, on: on)
                         .padding(.top, 10)
 
-                    progressBar(value: running ? elapsed / block : (current.map { (totals[$0.id] ?? 0) / Clock.goal(for: $0) } ?? 0), on: on)
+                    progressBar(value: running ? elapsed / block : todayHere / goal, on: on)
                         .padding(.top, 12)
+                    progressLabel(running: running, elapsed: elapsed, block: block, today: todayHere, goal: goal)
+                        .padding(.top, 6)
 
                     dots(totals: totals, on: on)
                         .padding(.top, 22)
@@ -159,13 +163,28 @@ struct FocusView: View {
         }
     }
 
-    private func timerRow(running: Bool, elapsed: TimeInterval, block: TimeInterval, on: Color) -> some View {
+    private func timerRow(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, on: Color) -> some View {
         HStack(spacing: 8) {
-            Text(clockText(elapsed))
-                .font(.system(size: 46, weight: .semibold))
-                .monospacedDigit()
-                .tracking(-1.2)
-            Spacer()
+            if running {
+                Text(clockText(elapsed))
+                    .font(.system(size: 46, weight: .semibold))
+                    .monospacedDigit()
+                    .tracking(-1.2)
+            } else {
+                // Stopped: today's time in this mode, dimmed, instead of a row of zeros.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(today < 60 ? "0m" : fmt(today))
+                        .font(.system(size: 40, weight: .semibold))
+                        .monospacedDigit()
+                        .tracking(-1)
+                    Text("today").font(.subheadline)
+                }
+                .opacity(0.62)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityElement(children: .combine)
+            }
+            Spacer(minLength: 8)
             Menu {
                 ForEach([25, 45, 60, 90, 120], id: \.self) { m in
                     Button(m == 120 ? "2h" : "\(m)m") { Clock.blockMinutes = m; app.refresh() }
@@ -193,6 +212,18 @@ struct FocusView: View {
         }
     }
 
+    /// Says what the bar measures: the running block, or today's goal while stopped.
+    private func progressLabel(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, goal: TimeInterval) -> some View {
+        HStack {
+            Text(running ? "This block" : "Today's goal")
+            Spacer()
+            Text(running ? "\(fmt(elapsed)) of \(fmt(block))" : "\(today < 60 ? "0m" : fmt(today)) of \(fmt(goal))" + (today >= goal ? " · done" : ""))
+                .monospacedDigit()
+        }
+        .font(.caption)
+        .opacity(0.78)
+    }
+
     private func progressBar(value: Double, on: Color) -> some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -216,15 +247,16 @@ struct FocusView: View {
                             Circle().trim(from: 0, to: p)
                                 .stroke(on, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
-                            Circle().fill(Color(hex: m.colorHex))
-                                .overlay(Circle().stroke(on.opacity(active ? 1 : 0.4), lineWidth: active ? 2.5 : 2))
-                                .padding(8)
-                                .scaleEffect(active ? 1.08 : 1)
+                            // The current mode is a solid disc in the text colour, so it reads as "you're here".
+                            Circle().fill(active ? on : Color(hex: m.colorHex))
+                                .overlay(Circle().stroke(on.opacity(active ? 0 : 0.4), lineWidth: 2))
+                                .padding(active ? 7 : 8)
+                                .shadow(color: .black.opacity(active ? 0.18 : 0), radius: 6, y: 3)
                         }
                         .frame(width: 50, height: 50)
                         Text(m.name)
                             .font(.caption)
-                            .fontWeight(active ? .semibold : .regular)
+                            .fontWeight(active ? .bold : .regular)
                             .opacity(active ? 1 : 0.78)
                             .lineLimit(1)
                     }
@@ -288,9 +320,21 @@ struct FocusView: View {
             }
 
             LazyVStack(spacing: 0) {
-                ForEach(visible) { t in
-                    TaskRow(task: t, tint: tint, onTint: onTint,
-                            tag: projectFilter == nil ? modeProjects.first { $0.id == t.projectID }?.name : nil)
+                if projectFilter == nil && !modeProjects.isEmpty {
+                    // Under All: tasks with no project first, then one small heading per project.
+                    let ids = Set(modeProjects.map(\.id))
+                    ForEach(visible.filter { $0.projectID.map { !ids.contains($0) } ?? true }) { t in
+                        TaskRow(task: t, tint: tint, onTint: onTint, tag: nil)
+                    }
+                    ForEach(modeProjects) { p in
+                        let mine = visible.filter { $0.projectID == p.id }
+                        if !mine.isEmpty {
+                            projectHeading(p, done: mine.filter(\.done).count, of: mine.count)
+                            ForEach(mine) { t in TaskRow(task: t, tint: tint, onTint: onTint, tag: nil) }
+                        }
+                    }
+                } else {
+                    ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint, tag: nil) }
                 }
                 if visible.isEmpty {
                     Text(m?.isRest == true ? "Nothing to do. That is the point." : "All clear.")
@@ -329,6 +373,24 @@ struct FocusView: View {
         .foregroundStyle(Color.ink)
         .background(Color.paper, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
         .padding(.top, -28)
+    }
+
+    /// "Website · Live by Friday        1 of 3". Tapping it filters to the project.
+    private func projectHeading(_ p: Project, done: Int, of total: Int) -> some View {
+        Button { projectFilter = p.id } label: {
+            HStack(alignment: .firstTextBaseline) {
+                (Text(p.name).fontWeight(.bold) + Text(p.goal.isEmpty ? "" : " · " + p.goal).foregroundColor(Color.mute))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(done) of \(total)").foregroundStyle(Color.mute).monospacedDigit()
+            }
+            .font(.footnote)
+            .padding(.top, 20)
+            .padding(.bottom, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(p.name), \(done) of \(total) done. Show only this project.")
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
