@@ -71,7 +71,7 @@ final class GrokLink {
     func push() async {
         guard enabled, Backend.isConfigured else { return }
         do {
-            let data = try await Backend.rpc("push_snapshot", ["p_data": Self.summary(ModelContext(Store.container))])
+            let data = try await Backend.rpc("sc_push", ["p_data": Self.summary(ModelContext(Store.container))])
             pushedAt = Backend.date(try? JSONDecoder().decode(String.self, from: data)) ?? .now
             error = nil
         } catch {
@@ -91,7 +91,7 @@ final class GrokLink {
     func loadSuggestions() async {
         guard enabled, Backend.isConfigured else { return }
         do {
-            let data = try await Backend.select("suggestions", query: "select=*&status=eq.waiting&order=created_at.asc&limit=40")
+            let data = try await Backend.rpc("sc_waiting")
             suggestions = try JSONDecoder().decode([Suggestion].self, from: data)
         } catch {
             self.error = error.localizedDescription
@@ -106,7 +106,7 @@ final class GrokLink {
             if message == nil { return "Couldn't find that mode or task any more." }
         }
         suggestions.removeAll { $0.id == s.id }
-        _ = try? await Backend.rpc("decide_suggestion", ["p_id": s.id, "p_add": add])
+        _ = try? await Backend.rpc("sc_decide", ["p_id": s.id, "p_add": add])
         changed()
         return message
     }
@@ -196,13 +196,11 @@ final class GrokLink {
     func loadKeys() async {
         guard Backend.isConfigured else { return }
         do {
-            let data = try await Backend.select("ai_keys", query: "select=id,label,can_read,created_at,last_used_at&revoked=eq.false&order=created_at.desc")
-            keys = try JSONDecoder().decode([AIKey].self, from: data)
-            let snap = try await Backend.select("snapshots", query: "select=pushed_at,last_read_at")
-            if let row = (try? JSONSerialization.jsonObject(with: snap) as? [[String: Any]])?.first {
-                pushedAt = Backend.date(row["pushed_at"] as? String)
-                lastReadAt = Backend.date(row["last_read_at"] as? String)
-            }
+            struct Status: Decodable { let keys: [AIKey]; let pushed_at: String?; let last_read_at: String? }
+            let st = try JSONDecoder().decode(Status.self, from: try await Backend.rpc("sc_status"))
+            keys = st.keys
+            pushedAt = Backend.date(st.pushed_at)
+            lastReadAt = Backend.date(st.last_read_at)
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -211,7 +209,7 @@ final class GrokLink {
 
     /// Make a key, turn the link on and upload straight away, so the key works the moment it's pasted.
     func makeKey(label: String, canRead: Bool) async throws -> String {
-        let data = try await Backend.rpc("create_ai_key", ["p_label": label, "p_read": canRead])
+        let data = try await Backend.rpc("sc_create_key", ["p_label": label, "p_read": canRead])
         let key = try JSONDecoder().decode(String.self, from: data)
         enabled = true
         await push()
@@ -220,7 +218,7 @@ final class GrokLink {
     }
 
     func revoke(_ k: AIKey) async {
-        _ = try? await Backend.rpc("revoke_ai_key", ["p_id": k.id])
+        _ = try? await Backend.rpc("sc_revoke_key", ["p_id": k.id])
         await loadKeys()
     }
 
@@ -301,7 +299,7 @@ final class GrokLink {
             s += """
 
             ## Read my app
-            POST \(base)/ai_read
+            POST \(base)/sc_read
             Body: {"p_token":"\(key)"}
             Returns my modes (each with its projects, open tasks with ids, tasks done in the last 7 days, daily target, auto-switch times, minutes today and this week), the clock (active mode, running since, block length), minutes per mode for the last 14 days, and `uploaded_at`. Read it before suggesting anything, and mention `uploaded_at` if it's more than a day old.
 
@@ -310,17 +308,17 @@ final class GrokLink {
         s += """
 
         ## Suggest a change
-        POST \(base)/ai_send
+        POST \(base)/sc_send
         Body: {"p_token":"\(key)","p_type":"<type>","p_payload":{...},"p_note":"one plain sentence on why"}
         Types:
         - add_tasks: {"mode":"Build","project":"Print Run","tasks":["Draft the launch post","Fix the share sheet"]}  (project is optional; use names exactly as I have them)
-        - move_task: {"task_id":"<id from ai_read>","mode":"Admin","project":null}
+        - move_task: {"task_id":"<id from sc_read>","mode":"Admin","project":null}
         - daily_target: {"mode":"Build","minutes":180}  (0 clears it)
         - auto_switch: {"mode":"Work","times":[{"time":"09:00","days":"weekdays"}]}  (days: weekdays, everyDay or weekends; this replaces that mode's times; an empty list stops it)
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
 
         ## See what I did with your suggestions
-        POST \(base)/ai_suggestions
+        POST \(base)/sc_suggestions
         Body: {"p_token":"\(key)"}
         Each has a status: waiting, added or let_go.
 

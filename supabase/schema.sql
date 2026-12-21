@@ -1,27 +1,40 @@
 -- simple complex: let Grok (or any assistant that makes web requests) read your modes, tasks
 -- and time, and suggest changes. Same shape as Uptempo's coach keys and Print Run's Your AI.
 --
--- The phone signs in anonymously (no account screen) and uploads a summary after changes.
--- You make a key in the app; only its hash is kept. The assistant passes the key to
--- ai_read, ai_send and ai_suggestions. Nothing it sends changes anything: each suggestion
--- waits until you tap Add or Let go in the app.
+-- Everything is named sc_ so it can live in a project shared with another app (it touches
+-- nothing else, and needs no auth settings). The phone identifies itself with a random
+-- device code it keeps in its keychain; only its hash is stored. The phone uploads a
+-- summary after changes. You make a key in the app; only its hash is kept. The assistant
+-- passes the key to sc_read, sc_send and sc_suggestions. Nothing it sends changes
+-- anything: each suggestion waits until you tap Add or Let go in the app.
+--
+-- No table is readable directly: row security is on with no policies, and every call goes
+-- through the functions below.
 --
 -- Run once in the Supabase SQL editor (or through the management API). Safe to run again.
 
 create extension if not exists pgcrypto with schema extensions;
 
+-- ---------- devices (one per phone) ----------
+create table if not exists public.sc_devices (
+  id uuid primary key default gen_random_uuid(),
+  secret_hash text not null unique,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+
 -- ---------- the summary the phone uploads ----------
-create table if not exists public.snapshots (
-  user_id uuid primary key references auth.users(id) on delete cascade,
+create table if not exists public.sc_snapshots (
+  device_id uuid primary key references public.sc_devices(id) on delete cascade,
   data jsonb not null,
   pushed_at timestamptz not null default now(),
   last_read_at timestamptz
 );
 
 -- ---------- keys ----------
-create table if not exists public.ai_keys (
+create table if not exists public.sc_keys (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
+  device_id uuid not null references public.sc_devices(id) on delete cascade,
   label text not null default 'Grok' check (char_length(label) between 1 and 40),
   can_read boolean not null default true,
   key_hash text not null unique,
@@ -29,13 +42,13 @@ create table if not exists public.ai_keys (
   last_used_at timestamptz,
   revoked boolean not null default false
 );
-create index if not exists ai_keys_user_idx on public.ai_keys (user_id, created_at desc);
+create index if not exists sc_keys_device_idx on public.sc_keys (device_id, created_at desc);
 
 -- ---------- suggestions ----------
-create table if not exists public.suggestions (
+create table if not exists public.sc_suggestions (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  key_id uuid references public.ai_keys(id) on delete set null,
+  device_id uuid not null references public.sc_devices(id) on delete cascade,
+  key_id uuid references public.sc_keys(id) on delete set null,
   from_label text,
   type text not null check (type in ('add_tasks','move_task','daily_target','auto_switch')),
   payload jsonb not null,
@@ -44,96 +57,133 @@ create table if not exists public.suggestions (
   created_at timestamptz not null default now(),
   decided_at timestamptz
 );
-create index if not exists suggestions_user_idx on public.suggestions (user_id, status, created_at desc);
+create index if not exists sc_suggestions_device_idx on public.sc_suggestions (device_id, status, created_at desc);
 
-alter table public.snapshots enable row level security;
-alter table public.ai_keys enable row level security;
-alter table public.suggestions enable row level security;
+alter table public.sc_devices enable row level security;
+alter table public.sc_snapshots enable row level security;
+alter table public.sc_keys enable row level security;
+alter table public.sc_suggestions enable row level security;
+revoke all on public.sc_devices, public.sc_snapshots, public.sc_keys, public.sc_suggestions from anon, authenticated;
 
-drop policy if exists snapshots_own on public.snapshots;
-create policy snapshots_own on public.snapshots for select to authenticated using (user_id = auth.uid());
-drop policy if exists ai_keys_own on public.ai_keys;
-create policy ai_keys_own on public.ai_keys for select to authenticated using (user_id = auth.uid());
-drop policy if exists suggestions_own on public.suggestions;
-create policy suggestions_own on public.suggestions for select to authenticated using (user_id = auth.uid());
+-- ---------- helpers ----------
 
--- ---------- called by the app (signed in) ----------
+-- The phone's device row; made on first use. The code is 'scd_' plus 64 hex characters.
+create or replace function public._sc_device(p_device text)
+returns uuid language plpgsql security definer set search_path = public, extensions as $$
+declare h text; did uuid;
+begin
+  if p_device is null or p_device !~ '^scd_[0-9a-f]{64}$' then raise exception 'invalid device'; end if;
+  h := encode(extensions.digest(p_device, 'sha256'), 'hex');
+  update public.sc_devices set last_seen_at = now() where secret_hash = h returning id into did;
+  if did is null then
+    insert into public.sc_devices (secret_hash) values (h)
+    on conflict (secret_hash) do update set last_seen_at = now() returning id into did;
+  end if;
+  return did;
+end $$;
+
+create or replace function public._sc_key(p_token text, p_need_read boolean, out did uuid, out kid uuid, out klabel text)
+language plpgsql security definer set search_path = public, extensions as $$
+declare r public.sc_keys;
+begin
+  select * into r from public.sc_keys
+   where key_hash = encode(extensions.digest(coalesce(p_token, ''), 'sha256'), 'hex') and not revoked;
+  if not found then raise exception 'invalid key'; end if;
+  if p_need_read and not r.can_read then raise exception 'this key can only send suggestions'; end if;
+  update public.sc_keys set last_used_at = now() where id = r.id;
+  did := r.device_id; kid := r.id; klabel := r.label;
+end $$;
+
+-- ---------- called by the app (with its device code) ----------
 
 -- Upload the latest summary.
-create or replace function public.push_snapshot(p_data jsonb)
+create or replace function public.sc_push(p_device text, p_data jsonb)
 returns timestamptz language plpgsql security definer set search_path = public as $$
-declare t timestamptz := now();
+declare did uuid := public._sc_device(p_device); t timestamptz := now();
 begin
-  if auth.uid() is null then raise exception 'sign in first'; end if;
   if jsonb_typeof(p_data) is distinct from 'object' then raise exception 'data must be an object'; end if;
   if pg_column_size(p_data) > 500000 then raise exception 'summary too large'; end if;
-  insert into public.snapshots (user_id, data, pushed_at) values (auth.uid(), p_data, t)
-  on conflict (user_id) do update set data = excluded.data, pushed_at = excluded.pushed_at;
+  insert into public.sc_snapshots (device_id, data, pushed_at) values (did, p_data, t)
+  on conflict (device_id) do update set data = excluded.data, pushed_at = excluded.pushed_at;
   return t;
 end $$;
 
 -- A new key. The raw key comes back once and is never kept.
-create or replace function public.create_ai_key(p_label text, p_read boolean)
+create or replace function public.sc_create_key(p_device text, p_label text, p_read boolean)
 returns text language plpgsql security definer set search_path = public, extensions as $$
-declare raw text; l text := nullif(trim(coalesce(p_label, '')), '');
+declare did uuid := public._sc_device(p_device); raw text; l text := nullif(trim(coalesce(p_label, '')), '');
 begin
-  if auth.uid() is null then raise exception 'sign in first'; end if;
-  if (select count(*) from public.ai_keys where user_id = auth.uid() and not revoked) >= 10 then
+  if (select count(*) from public.sc_keys where device_id = did and not revoked) >= 10 then
     raise exception 'That''s ten keys. Revoke one first.';
   end if;
   raw := 'sck_' || encode(extensions.gen_random_bytes(24), 'hex');
-  insert into public.ai_keys (user_id, label, can_read, key_hash)
-  values (auth.uid(), left(coalesce(l, 'Grok'), 40), coalesce(p_read, true), encode(extensions.digest(raw, 'sha256'), 'hex'));
+  insert into public.sc_keys (device_id, label, can_read, key_hash)
+  values (did, left(coalesce(l, 'Grok'), 40), coalesce(p_read, true), encode(extensions.digest(raw, 'sha256'), 'hex'));
   return raw;
 end $$;
 
-create or replace function public.revoke_ai_key(p_id uuid)
-returns void language sql security definer set search_path = public as $$
-  update public.ai_keys set revoked = true where id = p_id and user_id = auth.uid();
-$$;
+-- Your keys, and when the summary was last sent and read.
+create or replace function public.sc_status(p_device text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare did uuid := public._sc_device(p_device); j jsonb;
+begin
+  select jsonb_build_object(
+    'keys', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'label', label, 'can_read', can_read,
+                                                          'created_at', created_at, 'last_used_at', last_used_at) order by created_at desc)
+                       from public.sc_keys where device_id = did and not revoked), '[]'::jsonb),
+    'pushed_at', (select pushed_at from public.sc_snapshots where device_id = did),
+    'last_read_at', (select last_read_at from public.sc_snapshots where device_id = did)) into j;
+  return j;
+end $$;
+
+create or replace function public.sc_revoke_key(p_device text, p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  update public.sc_keys set revoked = true where id = p_id and device_id = public._sc_device(p_device);
+end $$;
+
+-- Suggestions waiting for Add or Let go.
+create or replace function public.sc_waiting(p_device text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare did uuid := public._sc_device(p_device); j jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'type', type, 'payload', payload, 'note', note,
+                                               'from_label', from_label, 'created_at', created_at) order by created_at), '[]'::jsonb)
+    into j from (select * from public.sc_suggestions where device_id = did and status = 'waiting' order by created_at limit 40) s;
+  return j;
+end $$;
 
 -- Add or Let go. The app applies an added suggestion on the phone itself.
-create or replace function public.decide_suggestion(p_id uuid, p_add boolean)
-returns void language sql security definer set search_path = public as $$
-  update public.suggestions set status = case when p_add then 'added' else 'let_go' end, decided_at = now()
-   where id = p_id and user_id = auth.uid() and status = 'waiting';
-$$;
+create or replace function public.sc_decide(p_device text, p_id uuid, p_add boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  update public.sc_suggestions set status = case when p_add then 'added' else 'let_go' end, decided_at = now()
+   where id = p_id and device_id = public._sc_device(p_device) and status = 'waiting';
+end $$;
 
 -- ---------- called by the assistant (with a key) ----------
 
-create or replace function public._key_user(p_token text, p_need_read boolean, out uid uuid, out kid uuid, out klabel text)
-language plpgsql security definer set search_path = public, extensions as $$
-declare r public.ai_keys;
-begin
-  select * into r from public.ai_keys
-   where key_hash = encode(extensions.digest(coalesce(p_token, ''), 'sha256'), 'hex') and not revoked;
-  if not found then raise exception 'invalid key'; end if;
-  if p_need_read and not r.can_read then raise exception 'this key can only send suggestions'; end if;
-  update public.ai_keys set last_used_at = now() where id = r.id;
-  uid := r.user_id; kid := r.id; klabel := r.label;
-end $$;
-
 -- Read the latest summary: modes, projects, open and done tasks, time today, this week and lately.
-create or replace function public.ai_read(p_token text)
+create or replace function public.sc_read(p_token text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare k record; j jsonb; t timestamptz;
 begin
-  select * into k from public._key_user(p_token, true);
-  update public.snapshots set last_read_at = now() where user_id = k.uid returning data, pushed_at into j, t;
+  select * into k from public._sc_key(p_token, true);
+  update public.sc_snapshots set last_read_at = now() where device_id = k.did returning data, pushed_at into j, t;
   if j is null then return jsonb_build_object('error', 'The app has not uploaded a summary yet. Open simple complex once.'); end if;
   return j || jsonb_build_object('uploaded_at', t);
 end $$;
 
 -- Send a suggestion. It waits until the person taps Add or Let go.
 --   add_tasks:    {"mode":"Build","project":"Print Run","tasks":["Draft the launch post","Fix the share sheet"]}
---   move_task:    {"task_id":"<id from ai_read>","mode":"Admin","project":null}
+--   move_task:    {"task_id":"<id from sc_read>","mode":"Admin","project":null}
 --   daily_target: {"mode":"Build","minutes":180}
 --   auto_switch:  {"mode":"Work","times":[{"time":"09:00","days":"weekdays"}]}   days: weekdays | everyDay | weekends
-create or replace function public.ai_send(p_token text, p_type text, p_payload jsonb, p_note text default null)
+create or replace function public.sc_send(p_token text, p_type text, p_payload jsonb, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare k record; sid uuid;
 begin
-  select * into k from public._key_user(p_token, false);
+  select * into k from public._sc_key(p_token, false);
   if p_type not in ('add_tasks','move_task','daily_target','auto_switch') then
     raise exception 'unknown type %, use add_tasks, move_task, daily_target or auto_switch', p_type;
   end if;
@@ -142,39 +192,44 @@ begin
   if p_type = 'add_tasks' and (jsonb_typeof(p_payload->'tasks') is distinct from 'array' or jsonb_array_length(p_payload->'tasks') = 0) then
     raise exception 'add_tasks needs a non-empty tasks array';
   end if;
-  if (select count(*) from public.suggestions where user_id = k.uid and status = 'waiting') >= 40 then
+  if (select count(*) from public.sc_suggestions where device_id = k.did and status = 'waiting') >= 40 then
     raise exception 'Forty suggestions are already waiting. Let the person catch up first.';
   end if;
-  insert into public.suggestions (user_id, key_id, from_label, type, payload, note)
-  values (k.uid, k.kid, k.klabel, p_type, p_payload, left(p_note, 300)) returning id into sid;
+  insert into public.sc_suggestions (device_id, key_id, from_label, type, payload, note)
+  values (k.did, k.kid, k.klabel, p_type, p_payload, left(p_note, 300)) returning id into sid;
   return jsonb_build_object('ok', true, 'id', sid, 'status', 'waiting');
 end $$;
 
 -- See what happened to recent suggestions.
-create or replace function public.ai_suggestions(p_token text)
+create or replace function public.sc_suggestions(p_token text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare k record; j jsonb;
 begin
-  select * into k from public._key_user(p_token, false);
+  select * into k from public._sc_key(p_token, false);
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'type', type, 'payload', payload, 'note', note, 'status', status,
                                                'created_at', created_at, 'decided_at', decided_at) order by created_at desc), '[]'::jsonb)
-    into j from (select * from public.suggestions where user_id = k.uid order by created_at desc limit 30) s;
+    into j from (select * from public.sc_suggestions where device_id = k.did order by created_at desc limit 30) s;
   return j;
 end $$;
 
 -- ---------- who can call what ----------
-revoke all on function public._key_user(text, boolean) from public, anon, authenticated;
-revoke all on function public.push_snapshot(jsonb) from public, anon;
-revoke all on function public.create_ai_key(text, boolean) from public, anon;
-revoke all on function public.revoke_ai_key(uuid) from public, anon;
-revoke all on function public.decide_suggestion(uuid, boolean) from public, anon;
-grant execute on function public.push_snapshot(jsonb) to authenticated;
-grant execute on function public.create_ai_key(text, boolean) to authenticated;
-grant execute on function public.revoke_ai_key(uuid) to authenticated;
-grant execute on function public.decide_suggestion(uuid, boolean) to authenticated;
-revoke all on function public.ai_read(text) from public;
-revoke all on function public.ai_send(text, text, jsonb, text) from public;
-revoke all on function public.ai_suggestions(text) from public;
-grant execute on function public.ai_read(text) to anon, authenticated;
-grant execute on function public.ai_send(text, text, jsonb, text) to anon, authenticated;
-grant execute on function public.ai_suggestions(text) to anon, authenticated;
+revoke all on function public._sc_device(text) from public, anon, authenticated;
+revoke all on function public._sc_key(text, boolean) from public, anon, authenticated;
+revoke all on function public.sc_push(text, jsonb) from public;
+revoke all on function public.sc_create_key(text, text, boolean) from public;
+revoke all on function public.sc_status(text) from public;
+revoke all on function public.sc_revoke_key(text, uuid) from public;
+revoke all on function public.sc_waiting(text) from public;
+revoke all on function public.sc_decide(text, uuid, boolean) from public;
+revoke all on function public.sc_read(text) from public;
+revoke all on function public.sc_send(text, text, jsonb, text) from public;
+revoke all on function public.sc_suggestions(text) from public;
+grant execute on function public.sc_push(text, jsonb) to anon, authenticated;
+grant execute on function public.sc_create_key(text, text, boolean) to anon, authenticated;
+grant execute on function public.sc_status(text) to anon, authenticated;
+grant execute on function public.sc_revoke_key(text, uuid) to anon, authenticated;
+grant execute on function public.sc_waiting(text) to anon, authenticated;
+grant execute on function public.sc_decide(text, uuid, boolean) to anon, authenticated;
+grant execute on function public.sc_read(text) to anon, authenticated;
+grant execute on function public.sc_send(text, text, jsonb, text) to anon, authenticated;
+grant execute on function public.sc_suggestions(text) to anon, authenticated;

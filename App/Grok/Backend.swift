@@ -2,102 +2,48 @@ import Foundation
 import Security
 
 /// The small Supabase backend that lets Grok read a summary and send suggestions.
-/// Plain URLSession against Supabase's REST and auth endpoints; no SDK.
+/// Plain URLSession calls to its functions; no SDK and no sign-in.
 enum Backend {
-    // Filled in once the Supabase project exists. Both are safe to ship in the app.
-    static let url = URL(string: "https://YOUR-PROJECT.supabase.co")!
-    static let anonKey = ""
+    // Shares Print Run's Supabase project; everything simple complex uses there is named sc_.
+    // The publishable key is meant to ship in apps.
+    static let url = URL(string: "https://caaxycmobhssxclrakim.supabase.co")!
+    static let anonKey = "sb_publishable_zvZhatlvUg6F_CDzTmxX9A_Vlv0n3PX"
 
-    static var isConfigured: Bool { !anonKey.isEmpty && !url.absoluteString.contains("YOUR-PROJECT") }
+    static var isConfigured: Bool { !anonKey.isEmpty }
 
     struct Failure: LocalizedError {
         let message: String
         var errorDescription: String? { message }
     }
 
-    // MARK: Session (anonymous sign-in, no account screen)
-
-    private struct AuthReply: Decodable {
-        let access_token: String
-        let refresh_token: String
-        let expires_in: Double
+    /// This phone's private code: "scd_" plus 64 hex characters, made once and kept in the keychain.
+    /// The server keeps only its hash and makes the device's row the first time it sees it.
+    static var device: String {
+        if let d = Keychain.get("sc.device") { return d }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let d = "scd_" + bytes.map { String(format: "%02x", $0) }.joined()
+        Keychain.set("sc.device", d)
+        return d
     }
 
-    private static var accessToken: String? {
-        get { Keychain.get("sb.access") }
-        set { Keychain.set("sb.access", newValue) }
-    }
-    private static var refreshToken: String? {
-        get { Keychain.get("sb.refresh") }
-        set { Keychain.set("sb.refresh", newValue) }
-    }
-    private static var expiresAt: Date {
-        get { Date(timeIntervalSince1970: Store.defaults.double(forKey: "sb.expires")) }
-        set { Store.defaults.set(newValue.timeIntervalSince1970, forKey: "sb.expires") }
-    }
-
-    /// A valid access token, signing in or refreshing as needed.
-    static func token() async throws -> String {
-        if let t = accessToken, expiresAt > .now.addingTimeInterval(60) { return t }
-        if let r = refreshToken, let reply = try? await auth("token", query: "grant_type=refresh_token", body: ["refresh_token": r]) {
-            store(reply); return reply.access_token
-        }
-        // No session, or the refresh token is gone: sign in anonymously again.
-        // (A new anonymous user means old keys stop working; that only happens if the keychain is wiped.)
-        let reply = try await auth("signup", query: nil, body: [:])
-        store(reply)
-        return reply.access_token
-    }
-
-    private static func store(_ r: AuthReply) {
-        accessToken = r.access_token
-        refreshToken = r.refresh_token
-        expiresAt = .now.addingTimeInterval(r.expires_in)
-    }
-
-    private static func auth(_ path: String, query: String?, body: [String: String]) async throws -> AuthReply {
-        var req = URLRequest(url: URL(string: url.absoluteString + "/auth/v1/" + path + (query.map { "?" + $0 } ?? ""))!)
+    /// POST /rest/v1/rpc/<name>, with this phone's device code added as p_device.
+    @discardableResult
+    static func rpc(_ name: String, _ args: [String: Any] = [:]) async throws -> Data {
+        guard isConfigured else { throw Failure(message: "The Grok link isn't set up yet.") }
+        var body = args
+        body["p_device"] = device
+        var req = URLRequest(url: URL(string: url.absoluteString + "/rest/v1/rpc/" + name)!)
         req.httpMethod = "POST"
         req.setValue(anonKey, forHTTPHeaderField: "apikey")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(data, resp)
-        return try JSONDecoder().decode(AuthReply.self, from: data)
-    }
-
-    // MARK: Calls
-
-    /// POST /rest/v1/rpc/<name> as the signed-in phone.
-    @discardableResult
-    static func rpc(_ name: String, _ args: [String: Any]) async throws -> Data {
-        try await rest("rpc/" + name, method: "POST", body: args)
-    }
-
-    /// GET /rest/v1/<table>?<query> as the signed-in phone.
-    static func select(_ table: String, query: String) async throws -> Data {
-        try await rest(table + "?" + query, method: "GET", body: nil)
-    }
-
-    private static func rest(_ path: String, method: String, body: [String: Any]?) async throws -> Data {
-        guard isConfigured else { throw Failure(message: "The Grok link isn't set up yet.") }
-        let t = try await token()
-        var req = URLRequest(url: URL(string: url.absoluteString + "/rest/v1/" + path)!)
-        req.httpMethod = method
-        req.setValue(anonKey, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body) }
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(data, resp)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw Failure(message: (obj?["message"] as? String) ?? "The server said \(http.statusCode).")
+        }
         return data
-    }
-
-    private static func check(_ data: Data, _ resp: URLResponse) throws {
-        guard let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return }
-        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let msg = (obj?["message"] ?? obj?["msg"] ?? obj?["error_description"]) as? String
-        throw Failure(message: msg ?? "The server said \(http.statusCode).")
     }
 
     /// Supabase timestamps, with or without fractional seconds.
@@ -111,7 +57,7 @@ enum Backend {
     }
 }
 
-/// Tiny keychain wrapper for the session tokens.
+/// Tiny keychain wrapper for the device code.
 enum Keychain {
     private static func query(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
