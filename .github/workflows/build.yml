@@ -41,6 +41,13 @@ jobs:
           echo "Distinct warnings: $(grep -E 'warning:' build.log | sort -u | wc -l)"
           grep -E "warning:" build.log | sed "s#$GITHUB_WORKSPACE/##" | sort -u | head -200 || true
 
+      - name: Keep the generated Xcode project
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodeproj
+          path: SimpleComplex.xcodeproj
+          include-hidden-files: true
+
       - name: Keep the full log
         if: always()
         uses: actions/upload-artifact@v4
