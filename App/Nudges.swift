@@ -24,7 +24,7 @@ enum Nudges {
         #if DEBUG
         if Shots.screen != nil { return false }
         #endif
-        (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
     static func allowed() async -> Bool {
