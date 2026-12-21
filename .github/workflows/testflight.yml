@@ -51,6 +51,43 @@ jobs:
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey_$KID.p8"
 
+      # Each run is a fresh machine, so Xcode makes a new development certificate every time, and Apple
+      # allows only a few. Revoke the ones earlier runs made ("Created via API"); your own Mac's stay.
+      - name: Free up a certificate slot
+        env:
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt cryptography
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          import json, os, time, urllib.request, jwt
+          kid, iss = os.environ["KID"], os.environ["ISS"]
+          key = open(f"{os.environ['RUNNER_TEMP']}/keys/AuthKey_{kid}.p8").read()
+          tok = jwt.encode({"iss": iss, "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                           key, algorithm="ES256", headers={"kid": kid})
+          def call(method, path):
+              r = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, method=method,
+                                         headers={"Authorization": "Bearer " + tok})
+              with urllib.request.urlopen(r) as resp:
+                  body = resp.read()
+                  return json.loads(body) if body else None
+          certs = call("GET", "/v1/certificates?limit=200")["data"]
+          for c in certs:
+              a = c["attributes"]
+              print(f"{a.get('certificateType')}: {a.get('name')} / {a.get('displayName')}")
+          made_by_ci = [c for c in certs
+                        if c["attributes"].get("certificateType") in ("DEVELOPMENT", "IOS_DEVELOPMENT")
+                        and "Created via API" in f"{c['attributes'].get('name')} {c['attributes'].get('displayName')}"]
+          for c in made_by_ci:
+              try:
+                  call("DELETE", f"/v1/certificates/{c['id']}")
+                  print("Revoked one made by an earlier run")
+              except Exception as e:
+                  print("Could not revoke:", e)
+          print(f"{len(made_by_ci)} revoked")
+          PY
+
       - name: Archive (signed automatically with the API key)
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
