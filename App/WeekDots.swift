@@ -57,7 +57,7 @@ struct WeekDots: View {
                     }
                     ForEach(routines) { r in
                         GridRow {
-                            Text(r.title).font(.caption).foregroundStyle(Self.label).lineLimit(1)
+                            Text(r.title).font(.caption2).foregroundStyle(Self.label).lineLimit(2)
                                 .frame(width: 72, alignment: .leading)
                             ForEach(Array(days.enumerated()), id: \.offset) { _, d in
                                 routineDot(r, d)

@@ -258,7 +258,8 @@ struct TaskCircle: View {
         } label: {
             ZStack {
                 Circle().fill(task.done ? tint : .clear)
-                Circle().strokeBorder(task.done ? tint : Color.mute, lineWidth: 2)
+                // Part-way through its steps: a pale track with the ticked share drawn in ink.
+                Circle().strokeBorder(task.done ? tint : Color.mute.opacity(!task.done && n > 0 ? 0.3 : 1), lineWidth: 2)
                 if !task.done && of > 0 && n > 0 {
                     Circle()
                         .trim(from: 0, to: Double(n) / Double(of))
