@@ -30,7 +30,10 @@ struct TaskDetailSheet: View {
                 }
 
                 HStack(alignment: .center, spacing: 14) {
-                    TaskCircle(task: task, tint: tint, onTint: Palette.on(mode?.colorHex ?? "#2626D1"), size: 30)
+                    // A counted habit has its big ring below; one ring is enough.
+                    if !task.counted {
+                        TaskCircle(task: task, tint: tint, onTint: Palette.on(mode?.colorHex ?? "#2626D1"), size: 30)
+                    }
                     TextField("Task", text: $task.title, axis: .vertical)
                         .font(.system(size: 28, weight: .heavy))
                         .tracking(-0.8)
