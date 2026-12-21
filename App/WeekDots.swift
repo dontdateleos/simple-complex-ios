@@ -83,6 +83,8 @@ struct WeekDots: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 20)
         .background(Self.ink, in: RoundedRectangle(cornerRadius: 22))
+        // A hairline edge so the card still reads against the near-black page in dark mode.
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(forSharing ? 0 : 0.08), lineWidth: 1))
     }
 
     @ViewBuilder

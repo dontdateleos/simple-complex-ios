@@ -29,6 +29,12 @@ struct ModesSheet: View {
                 }
                 CalendarSection()
                 BlockNudgeSection()
+                Section {
+                    Label(FileManager.default.ubiquityIdentityToken == nil ? "Sign in to iCloud to back up" : "Backed up to iCloud",
+                          systemImage: FileManager.default.ubiquityIdentityToken == nil ? "icloud.slash" : "checkmark.icloud")
+                } footer: {
+                    Text("Modes, tasks, habits and your time history are kept in your private iCloud, so a new phone picks them up.")
+                }
                 Section("Follow your iPhone Focus") {
                     Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → simple complex → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
                         .font(.subheadline)

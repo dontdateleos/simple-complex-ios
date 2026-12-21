@@ -5,15 +5,23 @@ import SwiftData
 enum Store {
     static let appGroup = "group.com.jordandf.simplecomplex"
 
+    static let cloudContainer = "iCloud.com.jordandf.simplecomplex"
+
+    /// The app keeps the store in iCloud (private database), so a new phone picks everything up.
+    /// The widget opens the same file without syncing; the app sends its changes up next time it runs.
     static let container: ModelContainer = {
         let schema = Schema([Mode.self, Project.self, TaskItem.self, Session.self])
-        let config = ModelConfiguration(schema: schema, groupContainer: .identifier(appGroup))
-        do {
-            return try ModelContainer(for: schema, configurations: config)
-        } catch {
-            // Fall back to a local store rather than crash if the group container is unavailable.
-            return try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema))
+        let isExtension = Bundle.main.bundleURL.pathExtension == "appex"
+        var configs: [ModelConfiguration] = []
+        if !isExtension {
+            configs.append(ModelConfiguration(schema: schema, groupContainer: .identifier(appGroup), cloudKitDatabase: .private(cloudContainer)))
         }
+        configs.append(ModelConfiguration(schema: schema, groupContainer: .identifier(appGroup), cloudKitDatabase: .none))
+        for config in configs {
+            if let c = try? ModelContainer(for: schema, configurations: config) { return c }
+        }
+        // Fall back to a local store rather than crash if the group container is unavailable.
+        return try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none))
     }()
 
     static let defaults: UserDefaults = UserDefaults(suiteName: appGroup) ?? .standard

@@ -21,6 +21,9 @@ enum Nudges {
 
     @discardableResult
     static func requestPermission() async -> Bool {
+        #if DEBUG
+        if Shots.screen != nil { return false }
+        #endif
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 

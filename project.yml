@@ -36,6 +36,7 @@ targets:
         NSSupportsLiveActivities: true
         NSCalendarsFullAccessUsageDescription: simple complex reads your calendar to switch modes when an event starts. Nothing leaves your phone.
         ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes: [remote-notification]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         UIApplicationSceneManifest:
@@ -48,6 +49,11 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.jordandf.simplecomplex
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.jordandf.simplecomplex
+        com.apple.developer.icloud-services:
+          - CloudKit
+        aps-environment: development
     dependencies:
       - target: SimpleComplexWidgets
 
