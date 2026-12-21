@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -47,6 +50,19 @@ jobs:
           name: xcodeproj
           path: SimpleComplex.xcodeproj
           include-hidden-files: true
+
+      - name: Publish the generated project to the 'generated' branch
+        if: github.ref == 'refs/heads/main'
+        run: |
+          rm -rf /tmp/gen && mkdir /tmp/gen && cp -R SimpleComplex.xcodeproj /tmp/gen/
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan generated
+          git rm -rq --cached . && git clean -fdqx -e build.log
+          cp -R /tmp/gen/SimpleComplex.xcodeproj .
+          git add -f SimpleComplex.xcodeproj
+          git commit -qm "Generated Xcode project for ${GITHUB_SHA::7}"
+          git push -f origin generated
 
       - name: Keep the full log
         if: always()
