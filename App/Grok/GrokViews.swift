@@ -1,0 +1,183 @@
+import SwiftUI
+import SwiftData
+import UIKit
+
+/// Settings › Grok: make a key, copy it with the briefing, see when Grok last read, revoke keys.
+struct GrokPage: View {
+    @State private var link = GrokLink.shared
+    @AppStorage("grok.canRead", store: Store.defaults) private var canRead = true
+    @State private var label = "Grok"
+    @State private var newKey: String?
+    @State private var copied = false
+    @State private var making = false
+    @State private var revoking: AIKey?
+    @State private var failure: String?
+
+    var body: some View {
+        List {
+            Section {
+                Text("Grok reads your modes, tasks and time, and suggests what's next. Its suggestions wait on your task sheet until you tap Add or Let go.")
+                    .font(.subheadline).foregroundStyle(Color.mute)
+            }
+            if !Backend.isConfigured {
+                Section { Text("Not set up in this build yet.").foregroundStyle(Color.mute) }
+            } else {
+                Section("How") {
+                    step(1, "Make a key below. You'll see it once.")
+                    step(2, "Paste it into Grok with the briefing we copy for you.")
+                    step(3, "Ask Grok to plan your day or week. Its suggestions turn up on your task sheet.")
+                }
+                Section {
+                    TextField("Name", text: $label, prompt: Text("Grok"))
+                    Toggle(isOn: $canRead) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("It can read my app")
+                            Text(canRead ? "Modes, projects, tasks and time" : "It can only send suggestions")
+                                .font(.footnote).foregroundStyle(Color.mute)
+                        }
+                    }
+                    Button(making ? "Making…" : "Make a key and copy") { Task { await make() } }
+                        .disabled(making)
+                } footer: {
+                    Text("It never sees anything else on your phone. The summary it reads sits on our server unencrypted so it can read it; your tasks stay on your phone too.")
+                }
+                if let newKey {
+                    Section("Your new key") {
+                        Text(newKey).font(.footnote.monospaced()).textSelection(.enabled)
+                        Button(copied ? "Copied" : "Copy key and briefing again") { copy(newKey) }
+                    }
+                }
+                if !link.keys.isEmpty {
+                    Section {
+                        ForEach(link.keys) { k in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(k.label)
+                                    Text(used(k)).font(.footnote).foregroundStyle(Color.mute)
+                                }
+                                Spacer()
+                                Button("Revoke", role: .destructive) { revoking = k }.buttonStyle(.borderless)
+                            }
+                        }
+                    } header: {
+                        Text("Keys")
+                    } footer: {
+                        Text(status)
+                    }
+                }
+                if let e = link.error ?? failure {
+                    Section { Text(e).font(.footnote).foregroundStyle(.red) }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.paper)
+        .navigationTitle("Grok")
+        .task { await link.loadKeys() }
+        .refreshable { await link.push(); await link.loadKeys() }
+        .confirmationDialog("Revoke \(revoking?.label ?? "this key")?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), titleVisibility: .visible) {
+            Button("Revoke", role: .destructive) { if let k = revoking { Task { await link.revoke(k) } } }
+        } message: {
+            Text("Anything using it stops working straight away.")
+        }
+    }
+
+    private var status: String {
+        var parts: [String] = []
+        if let p = link.pushedAt { parts.append("Sent to Grok \(p.formatted(.relative(presentation: .named)))") }
+        parts.append(link.lastReadAt.map { "Grok last read it \($0.formatted(.relative(presentation: .named)))" } ?? "Grok hasn't read it yet")
+        return parts.joined(separator: " · ")
+    }
+
+    private func used(_ k: AIKey) -> String {
+        let kind = k.can_read ? "Reads and suggests" : "Suggests only"
+        guard let d = Backend.date(k.last_used_at) else { return kind + " · not used yet" }
+        return kind + " · used " + d.formatted(.relative(presentation: .named))
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(n)").font(.subheadline.weight(.bold)).foregroundStyle(Color.mute)
+            Text(text).font(.subheadline)
+        }
+    }
+
+    private func make() async {
+        making = true; defer { making = false }
+        do {
+            let k = try await link.makeKey(label: label.trimmingCharacters(in: .whitespaces).isEmpty ? "Grok" : label, canRead: canRead)
+            newKey = k
+            copy(k)
+            failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    private func copy(_ key: String) {
+        UIPasteboard.general.string = GrokLink.briefing(key: key, canRead: canRead)
+        copied = true
+    }
+}
+
+/// Grok's waiting suggestions, at the top of the task sheet.
+struct SuggestionCards: View {
+    @State private var link = GrokLink.shared
+    @Environment(\.modelContext) private var ctx
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if !link.suggestions.isEmpty {
+            VStack(spacing: 10) {
+                ForEach(link.suggestions) { s in card(s) }
+            }
+            .padding(.top, 10)
+            .animation(.easeOut(duration: 0.2), value: link.suggestions)
+        }
+    }
+
+    private func card(_ s: Suggestion) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(s.sender) suggests").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+            HStack(spacing: 8) {
+                if let c = s.color { Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
+                Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
+            }
+            let lines = link.lines(s)
+            if lines.count > (s.type == "add_tasks" ? 1 : 0) {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(lines.prefix(8).enumerated()), id: \.offset) { _, l in
+                        Text("· " + l).font(.subheadline).foregroundStyle(Color.ink)
+                    }
+                    if lines.count > 8 { Text("and \(lines.count - 8) more").font(.subheadline).foregroundStyle(Color.mute) }
+                }
+            }
+            if let note = s.note, !note.isEmpty {
+                Text(note).font(.footnote).foregroundStyle(Color.mute)
+            }
+            HStack(spacing: 10) {
+                Button(s.actionLabel) { decide(s, add: true) }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18).frame(minHeight: 44)
+                    .background(s.isDestructive ? Color(hex: "#B3261E") : Color.ink, in: Capsule())
+                    .foregroundStyle(s.isDestructive ? .white : Color.paper)
+                Button("Let go") { decide(s, add: false) }
+                    .font(.subheadline)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .foregroundStyle(Color.mute)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func decide(_ s: Suggestion, add: Bool) {
+        Task {
+            if let msg = await link.decide(s, add: add, ctx) { app.show(msg) }
+            app.refresh()
+        }
+    }
+}

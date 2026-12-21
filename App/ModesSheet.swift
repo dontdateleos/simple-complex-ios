@@ -22,6 +22,11 @@ struct ModesSheet: View {
                 Section {
                     Button { addMode() } label: { Label("Add mode", systemImage: "plus") }
                 }
+                Section {
+                    NavigationLink { GrokPage() } label: { Label("Grok", systemImage: "sparkles") }
+                } footer: {
+                    Text("Let Grok read your tasks and time and suggest what's next.")
+                }
                 Section("Follow your iPhone Focus") {
                     Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → simple complex → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
                         .font(.subheadline)
@@ -56,18 +61,7 @@ struct ModesSheet: View {
         try? ctx.save()
     }
 
-    private func delete(_ m: Mode) {
-        let id = m.id
-        if Clock.activeModeID == id {
-            Clock.endSession(ctx)
-            Clock.activeModeID = modes.first { $0.id != id }?.id
-        }
-        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id })
-        try? ctx.delete(model: Project.self, where: #Predicate { $0.modeID == id })
-        ctx.delete(m)
-        try? ctx.save()
-        Clock.changed(ctx)
-    }
+    private func delete(_ m: Mode) { Store.deleteMode(m, ctx) }
 }
 
 private struct ModeEditor: View {

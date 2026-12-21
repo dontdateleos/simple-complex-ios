@@ -74,10 +74,13 @@ struct FocusView: View {
             Store.seedIfNeeded(ctx)
             runAuto()
             app.refresh()
+            Task { await GrokLink.shared.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.refresh(); runAuto() }
+            if phase == .active { app.refresh(); runAuto(); Task { await GrokLink.shared.refresh() } }
+            if phase == .background { Task { await GrokLink.shared.push() } }
         }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in GrokLink.shared.changed() }
         .onReceive(autoTimer) { _ in runAuto() }
         .onOpenURL { handle($0) }
         .onChange(of: app.activeID) { _, _ in projectFilter = nil }
@@ -259,6 +262,8 @@ struct FocusView: View {
             .accessibilityLabel("Open time and history")
 
             RecapBanner { showTime = true }
+
+            SuggestionCards()
 
             HStack(spacing: 8) {
                 if !modeProjects.isEmpty {

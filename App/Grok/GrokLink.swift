@@ -1,0 +1,462 @@
+import Foundation
+import SwiftData
+
+// Grok link: the phone uploads a summary (modes, projects, tasks, time) after changes and when
+// the app opens; Grok reads it with a key and sends suggestions, which wait for Add or Let go.
+
+/// A key you made. The key itself is shown once and never kept.
+struct AIKey: Decodable, Identifiable, Hashable {
+    let id: String
+    let label: String
+    let can_read: Bool
+    let created_at: String?
+    let last_used_at: String?
+}
+
+/// Something Grok sent.
+struct Suggestion: Decodable, Identifiable, Hashable {
+    let id: String
+    let type: String
+    let payload: Payload
+    let note: String?
+    let from_label: String?
+    let created_at: String?
+
+    struct Time: Decodable, Hashable { let time: String; let days: String? }
+
+    struct Payload: Decodable, Hashable {
+        var mode: String?
+        var project: String?
+        var tasks: [String]?
+        var task_id: String?
+        var minutes: Int?
+        var times: [Time]?
+        var name: String?
+        var color: String?
+        var goal: String?
+        var daily_target_minutes: Int?
+        var projects: [NewProject]?
+    }
+
+    struct NewProject: Decodable, Hashable { let name: String; let goal: String? }
+
+    /// A valid "#RRGGBB" colour from the payload, for the card's swatch.
+    var color: String? {
+        guard let c = payload.color, c.range(of: #"^#[0-9A-Fa-f]{6}$"#, options: .regularExpression) != nil else { return nil }
+        return c.uppercased()
+    }
+
+    /// Suggestions that remove something get a warning-coloured button.
+    var isDestructive: Bool { type == "remove_mode" }
+
+    /// The yes button's word.
+    var actionLabel: String {
+        switch type {
+        case "add_tasks", "add_mode", "add_project": "Add"
+        case "start_mode": "Start"
+        case "remove_mode": "Delete"
+        case "move_task": "Move"
+        default: "Apply"
+        }
+    }
+
+    var sender: String { (from_label?.isEmpty == false ? from_label : nil) ?? "Your AI" }
+}
+
+@MainActor
+@Observable
+final class GrokLink {
+    static let shared = GrokLink()
+
+    var suggestions: [Suggestion] = []
+    var keys: [AIKey] = []
+    var pushedAt: Date?
+    var lastReadAt: Date?
+    var error: String?
+
+    private var pending: Task<Void, Never>?
+
+    /// Whether the link is on. Off until a key has been made, so nothing is uploaded before you ask.
+    var enabled: Bool {
+        get { Store.defaults.bool(forKey: "grok.enabled") }
+        set { Store.defaults.set(newValue, forKey: "grok.enabled") }
+    }
+
+    // MARK: Upload
+
+    /// Upload about ten seconds after the last change, so a burst of edits sends once.
+    func changed() {
+        guard enabled, Backend.isConfigured else { return }
+        pending?.cancel()
+        pending = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            await push()
+        }
+    }
+
+    func push() async {
+        guard enabled, Backend.isConfigured else { return }
+        do {
+            let data = try await Backend.rpc("sc_push", ["p_data": Self.summary(ModelContext(Store.container))])
+            pushedAt = Backend.date(try? JSONDecoder().decode(String.self, from: data)) ?? .now
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// On opening: upload, then fetch what's waiting.
+    func refresh() async {
+        guard enabled, Backend.isConfigured else { return }
+        await push()
+        await loadSuggestions()
+    }
+
+    // MARK: Suggestions
+
+    func loadSuggestions() async {
+        guard enabled, Backend.isConfigured else { return }
+        do {
+            let data = try await Backend.rpc("sc_waiting")
+            suggestions = try JSONDecoder().decode([Suggestion].self, from: data)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Add: apply it on the phone, then mark it added. Let go: just mark it.
+    func decide(_ s: Suggestion, add: Bool, _ ctx: ModelContext) async -> String? {
+        var message: String?
+        if add {
+            do { message = try apply(s, ctx) } catch { return error.localizedDescription }
+        }
+        suggestions.removeAll { $0.id == s.id }
+        _ = try? await Backend.rpc("sc_decide", ["p_id": s.id, "p_add": add])
+        changed()
+        return message
+    }
+
+    /// Plain words for a suggestion's card.
+    func describe(_ s: Suggestion, _ ctx: ModelContext) -> String {
+        let p = s.payload
+        let mode = p.mode ?? "your current mode"
+        switch s.type {
+        case "add_tasks":
+            let n = p.tasks?.count ?? 0
+            let into = p.project.map { "\(mode) › \($0)" } ?? mode
+            return n == 1 ? "Add “\(p.tasks![0])” to \(into)" : "Add \(n) tasks to \(into)"
+        case "move_task":
+            let title = task(p.task_id, ctx)?.title ?? "a task"
+            return "Move “\(title)” to \(mode)"
+        case "daily_target":
+            let m = p.minutes ?? 0
+            return m == 0 ? "Clear \(mode)'s daily target" : "Set \(mode)'s daily target to \(fmt(TimeInterval(m * 60)))"
+        case "auto_switch":
+            let times = (p.times ?? []).map { "\($0.time) \(AutoRule.Days(rawValue: $0.days ?? "weekdays")?.label.lowercased() ?? "weekdays")" }
+            return times.isEmpty ? "Stop auto-switching to \(mode)" : "Switch to \(mode) at " + times.joined(separator: ", ")
+        case "add_mode":
+            let name = p.name ?? "a new mode"
+            let n = p.projects?.count ?? 0
+            return "New mode: \(name)" + (n == 0 ? "" : n == 1 ? " with 1 project" : " with \(n) projects")
+        case "edit_mode":
+            switch (p.name, s.color) {
+            case let (n?, _?): return "Rename \(mode) to \(n) and change its colour"
+            case let (n?, nil): return "Rename \(mode) to \(n)"
+            case (nil, _?): return "Change \(mode)'s colour"
+            default: return "Leave \(mode) as it is"
+            }
+        case "remove_mode":
+            let open = Store.mode(byName: p.mode, ctx).map { m in openTasks(in: m, ctx) } ?? 0
+            return "Delete \(mode)" + (open == 0 ? "" : open == 1 ? " and its 1 open task" : " and its \(open) open tasks")
+        case "start_mode":
+            return "Switch to \(mode) and start the clock"
+        case "add_project":
+            return "New project in \(mode): \(p.name ?? "untitled")"
+        case "edit_project":
+            let proj = p.project ?? "a project"
+            if let n = p.name, n.caseInsensitiveCompare(proj) != .orderedSame {
+                return "Rename \(proj) to \(n)" + (p.goal == nil ? "" : " and update its goal")
+            }
+            return "Update \(proj)'s goal"
+        default:
+            return "Something this version doesn't know yet"
+        }
+    }
+
+    /// Extra lines under a card: the tasks to add, a project's goal, a new mode's projects.
+    func lines(_ s: Suggestion) -> [String] {
+        let p = s.payload
+        switch s.type {
+        case "add_tasks": return p.tasks ?? []
+        case "add_mode":
+            var l = (p.projects ?? []).map { $0.name + ($0.goal.map { " — " + $0 } ?? "") }
+            if let t = p.daily_target_minutes, t > 0 { l.insert("Daily target \(fmt(TimeInterval(t * 60)))", at: 0) }
+            return l
+        case "add_project", "edit_project": return p.goal.map { ["Goal: " + $0] } ?? []
+        default: return []
+        }
+    }
+
+    private func openTasks(in m: Mode, _ ctx: ModelContext) -> Int {
+        let id = m.id
+        return (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id && !$0.done }))) ?? 0
+    }
+
+    private func apply(_ s: Suggestion, _ ctx: ModelContext) throws -> String {
+        let p = s.payload
+        let modes = Store.modes(ctx)
+        let named = Store.mode(byName: p.mode, ctx)
+        let gone = Backend.Failure(message: "Couldn't find that mode or task any more.")
+        func clean(_ t: String?) -> String? {
+            let v = t?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return v.isEmpty ? nil : String(v.prefix(40))
+        }
+        func taken(_ name: String, except: UUID? = nil) -> Bool {
+            modes.contains { $0.id != except && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        }
+        switch s.type {
+        case "add_tasks":
+            guard let m = named ?? Store.mode(Clock.activeModeID, ctx) ?? modes.first else { throw gone }
+            let proj = project(p.project, in: m, ctx)
+            let lines = (p.tasks ?? []).map(CaptureParser.clean).filter { !$0.isEmpty }
+            let now = Date.now
+            for (i, line) in lines.enumerated() {
+                ctx.insert(TaskItem(modeID: m.id, projectID: proj?.id, title: line, createdAt: now.addingTimeInterval(Double(i) / 1000)))
+            }
+            try? ctx.save()
+            return lines.count == 1 ? "Added to \(m.name)" : "Added \(lines.count) tasks to \(m.name)"
+        case "move_task":
+            guard let m = named, let t = task(p.task_id, ctx) else { throw gone }
+            t.modeID = m.id
+            t.projectID = project(p.project, in: m, ctx)?.id
+            try? ctx.save()
+            return "Moved to \(m.name)"
+        case "daily_target":
+            guard let m = named else { throw gone }
+            m.targetMinutes = max(0, min(24 * 60, p.minutes ?? 0))
+            try? ctx.save()
+            Clock.changed(ctx)
+            return "\(m.name) target set"
+        case "auto_switch":
+            guard let m = named else { throw gone }
+            m.rules = (p.times ?? []).compactMap { t in
+                let hm = t.time.split(separator: ":").compactMap { Int($0) }
+                guard hm.count == 2, (0..<24).contains(hm[0]), (0..<60).contains(hm[1]) else { return nil }
+                return AutoRule(hour: hm[0], minute: hm[1], days: AutoRule.Days(rawValue: t.days ?? "weekdays") ?? .weekdays)
+            }
+            try? ctx.save()
+            Clock.markPastFired(ctx)
+            return "\(m.name) auto-switch updated"
+        case "add_mode":
+            guard let name = clean(p.name) else { throw gone }
+            guard !taken(name) else { throw Backend.Failure(message: "You already have a mode called \(name).") }
+            let used = Set(modes.map { $0.colorHex.uppercased() })
+            let hex = s.color ?? Palette.swatches.first { !used.contains($0.uppercased()) } ?? Palette.swatches[4]
+            let m = Mode(name: name, colorHex: hex, order: (modes.map(\.order).max() ?? -1) + 1)
+            m.targetMinutes = max(0, min(24 * 60, p.daily_target_minutes ?? 0))
+            ctx.insert(m)
+            for (i, np) in (p.projects ?? []).enumerated() {
+                guard let pn = clean(np.name) else { continue }
+                ctx.insert(Project(modeID: m.id, name: pn, goal: np.goal ?? "", order: i))
+            }
+            try? ctx.save()
+            Clock.changed(ctx)
+            return "Added \(name)"
+        case "edit_mode":
+            guard let m = named else { throw gone }
+            if let n = clean(p.name) {
+                guard !taken(n, except: m.id) else { throw Backend.Failure(message: "You already have a mode called \(n).") }
+                m.name = n
+            }
+            if let c = s.color { m.colorHex = c }
+            try? ctx.save()
+            Clock.changed(ctx)
+            return "\(m.name) updated"
+        case "remove_mode":
+            guard let m = named else { throw gone }
+            guard modes.count > 1 else { throw Backend.Failure(message: "That's your only mode, so it stays.") }
+            let name = m.name
+            Store.deleteMode(m, ctx)
+            return "Deleted \(name)"
+        case "start_mode":
+            guard let m = named else { throw gone }
+            Clock.start(m.id, ctx)
+            return "\(m.name) started"
+        case "add_project":
+            guard let m = named, let name = clean(p.name) else { throw gone }
+            let existing = Store.projects(ctx).filter { $0.modeID == m.id }
+            guard !existing.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+                throw Backend.Failure(message: "\(m.name) already has \(name).")
+            }
+            ctx.insert(Project(modeID: m.id, name: name, goal: p.goal ?? "", order: (existing.map(\.order).max() ?? -1) + 1))
+            try? ctx.save()
+            return "Added \(name) to \(m.name)"
+        case "edit_project":
+            guard let m = named, let proj = project(p.project, in: m, ctx) else { throw gone }
+            if let n = clean(p.name) { proj.name = n }
+            if let g = p.goal { proj.goal = g }
+            try? ctx.save()
+            return "\(proj.name) updated"
+        default:
+            throw Backend.Failure(message: "This version doesn't know how to do that yet. Update the app.")
+        }
+    }
+
+    private func task(_ id: String?, _ ctx: ModelContext) -> TaskItem? {
+        guard let id, let uuid = UUID(uuidString: id) else { return nil }
+        var d = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == uuid })
+        d.fetchLimit = 1
+        return try? ctx.fetch(d).first
+    }
+
+    private func project(_ name: String?, in m: Mode, _ ctx: ModelContext) -> Project? {
+        guard let name, !name.isEmpty else { return nil }
+        return Store.projects(ctx).first { $0.modeID == m.id && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    // MARK: Keys
+
+    func loadKeys() async {
+        guard Backend.isConfigured else { return }
+        do {
+            struct Status: Decodable { let keys: [AIKey]; let pushed_at: String?; let last_read_at: String? }
+            let st = try JSONDecoder().decode(Status.self, from: try await Backend.rpc("sc_status"))
+            keys = st.keys
+            pushedAt = Backend.date(st.pushed_at)
+            lastReadAt = Backend.date(st.last_read_at)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Make a key, turn the link on and upload straight away, so the key works the moment it's pasted.
+    func makeKey(label: String, canRead: Bool) async throws -> String {
+        let data = try await Backend.rpc("sc_create_key", ["p_label": label, "p_read": canRead])
+        let key = try JSONDecoder().decode(String.self, from: data)
+        enabled = true
+        await push()
+        await loadKeys()
+        return key
+    }
+
+    func revoke(_ k: AIKey) async {
+        _ = try? await Backend.rpc("sc_revoke_key", ["p_id": k.id])
+        await loadKeys()
+    }
+
+    // MARK: What Grok reads
+
+    static func summary(_ ctx: ModelContext) -> [String: Any] {
+        let cal = Calendar.current
+        let now = Date.now
+        let today = cal.startOfDay(for: now)
+        let weekStart = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? today
+        let modes = Store.modes(ctx)
+        let projects = Store.projects(ctx)
+        let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        let iso = ISO8601DateFormatter()
+        iso.timeZone = .current
+        let mins = { (t: TimeInterval) in Int((t / 60).rounded()) }
+
+        // Minutes per mode for each of the last 14 days (today included).
+        var days: [[String: Any]] = []
+        var week: [UUID: TimeInterval] = [:]
+        for back in 0..<14 {
+            guard let day = cal.date(byAdding: .day, value: -back, to: today) else { continue }
+            let totals = Clock.totals(on: day, ctx)
+            if day >= weekStart { totals.forEach { week[$0.key, default: 0] += $0.value } }
+            let named = modes.reduce(into: [String: Int]()) { $0[$1.name] = mins(totals[$1.id] ?? 0) }
+            days.append(["date": day.formatted(.iso8601.year().month().day()), "minutes": named])
+        }
+        let todayTotals = Clock.totals(on: today, ctx)
+
+        let modeList: [[String: Any]] = modes.map { m in
+            let mine = tasks.filter { $0.modeID == m.id }
+            let projName = { (id: UUID?) in projects.first { $0.id == id }?.name as Any }
+            return [
+                "id": m.id.uuidString,
+                "name": m.name,
+                "color": m.colorHex,
+                "daily_target_minutes": m.targetMinutes,
+                "auto_switch": m.rules.map { ["time": String(format: "%02d:%02d", $0.hour, $0.minute), "days": $0.days.rawValue] },
+                "projects": projects.filter { $0.modeID == m.id }.map { ["name": $0.name, "goal": $0.goal] },
+                "open_tasks": mine.filter { !$0.done }.map { ["id": $0.id.uuidString, "title": $0.title, "project": projName($0.projectID), "added": iso.string(from: $0.createdAt)] },
+                "done_last_7_days": mine.filter { $0.done && ($0.doneAt ?? .distantPast) > now.addingTimeInterval(-7 * 86400) }
+                    .map { ["title": $0.title, "project": projName($0.projectID), "done": iso.string(from: $0.doneAt ?? now)] },
+                "minutes_today": mins(todayTotals[m.id] ?? 0),
+                "minutes_this_week": mins(week[m.id] ?? 0),
+            ]
+        }
+
+        return [
+            "app": "simple complex",
+            "color_swatches": Palette.swatches,
+            "schema_version": 1,
+            "generated_at": iso.string(from: now),
+            "timezone": TimeZone.current.identifier,
+            "clock": [
+                "active_mode": Store.mode(Clock.activeModeID, ctx)?.name as Any,
+                "running_since": Clock.runningSince.map { iso.string(from: $0) } as Any,
+                "block_minutes": Clock.blockMinutes,
+            ],
+            "modes": modeList,
+            "last_14_days": days,
+        ]
+    }
+
+    // MARK: The briefing copied with a key
+
+    static func briefing(key: String, canRead: Bool) -> String {
+        let base = Backend.url.absoluteString + "/rest/v1/rpc"
+        let headers = "Headers: apikey: \(Backend.anonKey) and Content-Type: application/json"
+        var s = """
+        # Briefing: you can see and suggest changes to my simple complex app
+
+        simple complex is my iPhone app for switching between modes (like Work, Build, Admin, Off). Each mode has its own task list and projects, and a clock logs my time in each. You help me plan: what to work on, in which mode, and how my time is going. You only ever suggest. Every suggestion waits in the app until I tap Add or Let go.
+
+        My key: \(key)
+        Keep it to yourself. Every call below is a POST with these headers:
+        \(headers)
+
+        """
+        if canRead {
+            s += """
+
+            ## Read my app
+            POST \(base)/sc_read
+            Body: {"p_token":"\(key)"}
+            Returns my modes (each with its projects, open tasks with ids, tasks done in the last 7 days, daily target, auto-switch times, minutes today and this week), the clock (active mode, running since, block length), minutes per mode for the last 14 days, and `uploaded_at`. Read it before suggesting anything, and mention `uploaded_at` if it's more than a day old.
+
+            """
+        }
+        s += """
+
+        ## Suggest a change
+        POST \(base)/sc_send
+        Body: {"p_token":"\(key)","p_type":"<type>","p_payload":{...},"p_note":"one plain sentence on why"}
+        Types:
+        - add_tasks: {"mode":"Build","project":"Print Run","tasks":["Draft the launch post","Fix the share sheet"]}  (project is optional; use names exactly as I have them)
+        - move_task: {"task_id":"<id from sc_read>","mode":"Admin","project":null}
+        - daily_target: {"mode":"Build","minutes":180}  (0 clears it)
+        - auto_switch: {"mode":"Work","times":[{"time":"09:00","days":"weekdays"}]}  (days: weekdays, everyDay or weekends; this replaces that mode's times; an empty list stops it)
+        - add_mode: {"name":"Study","color":"#2F7FBF","daily_target_minutes":60,"projects":[{"name":"Thesis","goal":"Draft by March"}]}  (color, target and projects optional)
+        - edit_mode: {"mode":"Admin","name":"Life admin","color":"#E0B43A"}  (rename, recolour or both)
+        - remove_mode: {"mode":"Off"}  (deletes the mode with its tasks and projects; past time stays in my history; only suggest this if I ask)
+        - start_mode: {"mode":"Build"}  (switches to that mode and starts the clock when I tap Add)
+        - add_project: {"mode":"Build","name":"Rooms","goal":"Beta by February"}  (goal optional)
+        - edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}  (name and goal optional)
+        For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
+        Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
+
+        ## See what I did with your suggestions
+        POST \(base)/sc_suggestions
+        Body: {"p_token":"\(key)"}
+        Each has a status: waiting, added or let_go.
+
+        If you can't make web requests, write the tasks as a list with mode headings (like "Admin:") and I'll paste them into the app's quick capture.
+        """
+        return s
+    }
+}
