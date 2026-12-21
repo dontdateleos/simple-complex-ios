@@ -27,6 +27,7 @@ struct ModesSheet: View {
                 } footer: {
                     Text("Let Grok read your tasks and time and suggest what's next.")
                 }
+                CalendarSection()
                 Section("Follow your iPhone Focus") {
                     Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → simple complex → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
                         .font(.subheadline)

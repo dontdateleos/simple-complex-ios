@@ -1,6 +1,7 @@
 import AppIntents
 import SwiftData
 import Foundation
+import WidgetKit
 
 // Used by Siri, Shortcuts, Spotlight, the widget's buttons and the Live Activity.
 
@@ -84,6 +85,62 @@ struct AddTaskIntent: AppIntent {
         try? ctx.save()
         let name = Store.mode(target, ctx)?.name ?? "your mode"
         return .result(dialog: lines.count == 1 ? "Added to \(name)." : "Added \(lines.count) tasks to \(name).")
+    }
+}
+
+// MARK: Habits
+
+struct HabitEntity: AppEntity, Identifiable {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Habit"
+    static var defaultQuery = HabitQuery()
+
+    var id: UUID
+    var title: String
+
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
+}
+
+struct HabitQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [UUID]) async throws -> [HabitEntity] {
+        all().filter { identifiers.contains($0.id) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [HabitEntity] { all() }
+
+    @MainActor
+    private func all() -> [HabitEntity] {
+        let ctx = ModelContext(Store.container)
+        let list = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isHabit }, sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        return list.map { HabitEntity(id: $0.id, title: $0.title) }
+    }
+}
+
+/// Log one: a glass of water, the next step, or a tick. Used by the Habits widget and Siri.
+struct LogHabitIntent: AppIntent {
+    static var title: LocalizedStringResource = "Log a habit"
+    static var description = IntentDescription("Adds one to a habit: a glass, the next step, or a tick.")
+
+    @Parameter(title: "Habit") var habit: HabitEntity
+
+    init() {}
+    init(habit: HabitEntity) { self.habit = habit }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let ctx = ModelContext(Store.container)
+        Store.resetRoutines(ctx)
+        let id = habit.id
+        var d = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
+        d.fetchLimit = 1
+        guard let h = try? ctx.fetch(d).first else { return .result(dialog: "That habit is gone.") }
+        h.logOne()
+        try? ctx.save()
+        WidgetCenter.shared.reloadAllTimelines()
+        let p = h.progress()
+        let said = h.done ? "\(h.title) done." : (p.1 > 0 ? "\(h.title): \(p.0) of \(p.1)." : "\(h.title) logged.")
+        return .result(dialog: "\(said)")
     }
 }
 

@@ -1,6 +1,7 @@
 import SwiftUI
 import Combine
 import SwiftData
+import WidgetKit
 
 /// The main screen: the current mode's colour floods the top half, tasks sit on a sheet below.
 struct FocusView: View {
@@ -82,7 +83,10 @@ struct FocusView: View {
             if phase == .active { app.refresh(); runAuto(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() } }
         }
-        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in GrokLink.shared.changed() }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
+            GrokLink.shared.changed()
+            WidgetCenter.shared.reloadTimelines(ofKind: "Habits")
+        }
         .onReceive(autoTimer) { _ in runAuto() }
         .onOpenURL { handle($0) }
         .onChange(of: app.activeID) { _, _ in projectFilter = nil }
@@ -432,6 +436,7 @@ struct FocusView: View {
     private func runAuto() {
         Store.resetRoutines(ctx)
         if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
+        if let msg = CalendarSwitch.check(ctx) { app.refresh(); app.show(msg) }
     }
 
     /// simplecomplex://mode/build switches to that mode and starts the clock.

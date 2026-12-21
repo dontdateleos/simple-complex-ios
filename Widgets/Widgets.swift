@@ -8,6 +8,7 @@ import AppIntents
 struct SimpleComplexWidgets: WidgetBundle {
     var body: some Widget {
         CurrentModeWidget()
+        HabitsWidget()
         ClockLiveActivity()
     }
 }

@@ -47,6 +47,22 @@ enum Clock {
         changed(ctx)
     }
 
+    /// Switch to a mode with the clock starting at an earlier moment (a calendar event's start).
+    /// A clock already running in another mode ends at that moment instead of now.
+    static func start(_ id: UUID, _ ctx: ModelContext, from: Date) {
+        if isRunning && activeModeID == id { return }
+        let at = min(from, .now)
+        endSession(ctx, at: max(at, runningSince ?? at))
+        activeModeID = id
+        runningSince = at
+        changed(ctx)
+    }
+
+    static func pause(_ ctx: ModelContext, at: Date) {
+        endSession(ctx, at: at)
+        changed(ctx)
+    }
+
     /// Switch to a mode. If the clock is running it moves with you; if not, it stays stopped.
     static func select(_ id: UUID, _ ctx: ModelContext) {
         if isRunning { start(id, ctx) } else { activeModeID = id; changed(ctx) }
@@ -63,10 +79,10 @@ enum Clock {
     }
 
     /// Saves the running stretch as sessions, split at midnight. Stretches under 30 seconds are dropped.
-    static func endSession(_ ctx: ModelContext) {
+    static func endSession(_ ctx: ModelContext, at: Date = .now) {
         guard let start = runningSince, let mode = activeModeID else { return }
         runningSince = nil
-        let end = Date.now
+        let end = min(at, .now)
         guard end.timeIntervalSince(start) >= 30 else { return }
         let cal = Calendar.current
         var a = start
