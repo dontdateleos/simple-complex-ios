@@ -18,6 +18,7 @@ struct FocusView: View {
     @State private var showTime = false
     @State private var showCapture = false
     @State private var showModes = false
+    @State private var confirmDelete: Mode?
     @FocusState private var addFocused: Bool
 
     private let autoTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
@@ -61,6 +62,16 @@ struct FocusView: View {
                 .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showModes, onDismiss: { app.refresh() }) { ModesSheet() }
+        .confirmationDialog("Delete \(confirmDelete?.name ?? "mode")?",
+                            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete mode and its tasks", role: .destructive) {
+                if let m = confirmDelete { Store.deleteMode(m, ctx); app.refresh() }
+            }
+        } message: {
+            let open = confirmDelete.map { m in tasks.filter { $0.modeID == m.id && !$0.done && !$0.isHabit }.count } ?? 0
+            Text((open == 0 ? "" : "Its \(open) open task\(open == 1 ? "" : "s") go too. ") + "Past time stays in your history.")
+        }
         .onAppear {
             #if DEBUG
             if let screen = Shots.screen {
@@ -269,6 +280,17 @@ struct FocusView: View {
                     .frame(minWidth: 52)
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    // Hold a dot to reorder or delete its mode.
+                    Button { moveMode(m, by: -1) } label: { Label("Move left", systemImage: "arrow.left") }
+                        .disabled(i == 0)
+                    Button { moveMode(m, by: 1) } label: { Label("Move right", systemImage: "arrow.right") }
+                        .disabled(i == modes.count - 1)
+                    Button { showModes = true } label: { Label("Edit modes", systemImage: "slider.horizontal.3") }
+                    if modes.count > 1 {
+                        Button(role: .destructive) { confirmDelete = m } label: { Label("Delete \(m.name)", systemImage: "trash") }
+                    }
+                }
                 .accessibilityLabel("\(m.name), \(fmt(totals[m.id] ?? 0)) today")
                 .accessibilityAddTraits(active ? .isSelected : [])
                 if i < modes.count - 1 { Spacer(minLength: 6) }
@@ -415,6 +437,15 @@ struct FocusView: View {
     }
 
     // MARK: Actions
+
+    private func moveMode(_ m: Mode, by d: Int) {
+        var list = modes
+        guard let i = list.firstIndex(where: { $0.id == m.id }), list.indices.contains(i + d) else { return }
+        list.swapAt(i, i + d)
+        withAnimation(.snappy) { for (n, x) in list.enumerated() { x.order = n } }
+        try? ctx.save()
+        Clock.changed(ctx)
+    }
 
     private func select(_ m: Mode) { Clock.select(m.id, ctx); app.refresh() }
     private func toggle() { if app.activeID == nil, let m = current { Clock.activeModeID = m.id }; Clock.toggle(ctx); app.refresh() }
