@@ -46,6 +46,28 @@ enum Store {
         return try? ctx.fetch(d).first
     }
 
+    /// A mode by its name (any letter case) or its id.
+    @MainActor
+    static func mode(byName name: String?, _ ctx: ModelContext) -> Mode? {
+        guard let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
+        return modes(ctx).first { $0.name.caseInsensitiveCompare(name) == .orderedSame || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    /// Delete a mode with its tasks and projects. Past time stays in the history.
+    @MainActor
+    static func deleteMode(_ m: Mode, _ ctx: ModelContext) {
+        let id = m.id
+        if Clock.activeModeID == id {
+            Clock.endSession(ctx)
+            Clock.activeModeID = modes(ctx).first { $0.id != id }?.id
+        }
+        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id })
+        try? ctx.delete(model: Project.self, where: #Predicate { $0.modeID == id })
+        ctx.delete(m)
+        try? ctx.save()
+        Clock.changed(ctx)
+    }
+
     @MainActor
     static func projects(_ ctx: ModelContext) -> [Project] {
         (try? ctx.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.order)]))) ?? []

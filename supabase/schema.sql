@@ -50,13 +50,16 @@ create table if not exists public.sc_suggestions (
   device_id uuid not null references public.sc_devices(id) on delete cascade,
   key_id uuid references public.sc_keys(id) on delete set null,
   from_label text,
-  type text not null check (type in ('add_tasks','move_task','daily_target','auto_switch')),
+  type text not null check (type in ('add_tasks','move_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','add_project','edit_project')),
   payload jsonb not null,
   note text check (char_length(note) <= 300),
   status text not null default 'waiting' check (status in ('waiting','added','let_go')),
   created_at timestamptz not null default now(),
   decided_at timestamptz
 );
+-- (re-running upgrades the list of types on a table made by an earlier version)
+alter table public.sc_suggestions drop constraint if exists sc_suggestions_type_check;
+alter table public.sc_suggestions add constraint sc_suggestions_type_check check (type in ('add_tasks','move_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','add_project','edit_project'));
 create index if not exists sc_suggestions_device_idx on public.sc_suggestions (device_id, status, created_at desc);
 
 alter table public.sc_devices enable row level security;
@@ -179,18 +182,34 @@ end $$;
 --   move_task:    {"task_id":"<id from sc_read>","mode":"Admin","project":null}
 --   daily_target: {"mode":"Build","minutes":180}
 --   auto_switch:  {"mode":"Work","times":[{"time":"09:00","days":"weekdays"}]}   days: weekdays | everyDay | weekends
+--   add_mode:     {"name":"Study","color":"#2F7FBF","daily_target_minutes":60,"projects":[{"name":"Thesis","goal":"Draft by March"}]}
+--   edit_mode:    {"mode":"Admin","name":"Life admin","color":"#E0B43A"}           (name and color optional)
+--   remove_mode:  {"mode":"Off"}                                                    (deletes it with its tasks and projects)
+--   start_mode:   {"mode":"Build"}                                                  (switch to it and start the clock)
+--   add_project:  {"mode":"Build","name":"Rooms","goal":"Beta by February"}
+--   edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}
 create or replace function public.sc_send(p_token text, p_type text, p_payload jsonb, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare k record; sid uuid;
 begin
   select * into k from public._sc_key(p_token, false);
-  if p_type not in ('add_tasks','move_task','daily_target','auto_switch') then
-    raise exception 'unknown type %, use add_tasks, move_task, daily_target or auto_switch', p_type;
+  if p_type not in ('add_tasks','move_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','add_project','edit_project') then
+    raise exception 'unknown type %, use add_tasks, move_task, daily_target, auto_switch, add_mode, edit_mode, remove_mode, start_mode, add_project or edit_project', p_type;
   end if;
   if jsonb_typeof(p_payload) is distinct from 'object' then raise exception 'payload must be an object'; end if;
   if pg_column_size(p_payload) > 20000 then raise exception 'payload too large'; end if;
   if p_type = 'add_tasks' and (jsonb_typeof(p_payload->'tasks') is distinct from 'array' or jsonb_array_length(p_payload->'tasks') = 0) then
     raise exception 'add_tasks needs a non-empty tasks array';
+  end if;
+  if p_type in ('add_mode','add_project') and coalesce(trim(p_payload->>'name'), '') = '' then
+    raise exception '% needs a name', p_type;
+  end if;
+  if p_type in ('move_task','daily_target','auto_switch','edit_mode','remove_mode','start_mode','add_project','edit_project')
+     and coalesce(trim(p_payload->>'mode'), '') = '' then
+    raise exception '% needs the mode it is for', p_type;
+  end if;
+  if p_type = 'edit_project' and coalesce(trim(p_payload->>'project'), '') = '' then
+    raise exception 'edit_project needs the project it is for';
   end if;
   if (select count(*) from public.sc_suggestions where device_id = k.did and status = 'waiting') >= 40 then
     raise exception 'Forty suggestions are already waiting. Let the person catch up first.';

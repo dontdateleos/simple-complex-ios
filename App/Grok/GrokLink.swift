@@ -31,6 +31,33 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         var task_id: String?
         var minutes: Int?
         var times: [Time]?
+        var name: String?
+        var color: String?
+        var goal: String?
+        var daily_target_minutes: Int?
+        var projects: [NewProject]?
+    }
+
+    struct NewProject: Decodable, Hashable { let name: String; let goal: String? }
+
+    /// A valid "#RRGGBB" colour from the payload, for the card's swatch.
+    var color: String? {
+        guard let c = payload.color, c.range(of: #"^#[0-9A-Fa-f]{6}$"#, options: .regularExpression) != nil else { return nil }
+        return c.uppercased()
+    }
+
+    /// Suggestions that remove something get a warning-coloured button.
+    var isDestructive: Bool { type == "remove_mode" }
+
+    /// The yes button's word.
+    var actionLabel: String {
+        switch type {
+        case "add_tasks", "add_mode", "add_project": "Add"
+        case "start_mode": "Start"
+        case "remove_mode": "Delete"
+        case "move_task": "Move"
+        default: "Apply"
+        }
     }
 
     var sender: String { (from_label?.isEmpty == false ? from_label : nil) ?? "Your AI" }
@@ -102,8 +129,7 @@ final class GrokLink {
     func decide(_ s: Suggestion, add: Bool, _ ctx: ModelContext) async -> String? {
         var message: String?
         if add {
-            message = apply(s, ctx)
-            if message == nil { return "Couldn't find that mode or task any more." }
+            do { message = try apply(s, ctx) } catch { return error.localizedDescription }
         }
         suggestions.removeAll { $0.id == s.id }
         _ = try? await Backend.rpc("sc_decide", ["p_id": s.id, "p_add": add])
@@ -129,21 +155,69 @@ final class GrokLink {
         case "auto_switch":
             let times = (p.times ?? []).map { "\($0.time) \(AutoRule.Days(rawValue: $0.days ?? "weekdays")?.label.lowercased() ?? "weekdays")" }
             return times.isEmpty ? "Stop auto-switching to \(mode)" : "Switch to \(mode) at " + times.joined(separator: ", ")
+        case "add_mode":
+            let name = p.name ?? "a new mode"
+            let n = p.projects?.count ?? 0
+            return "New mode: \(name)" + (n == 0 ? "" : n == 1 ? " with 1 project" : " with \(n) projects")
+        case "edit_mode":
+            switch (p.name, s.color) {
+            case let (n?, _?): return "Rename \(mode) to \(n) and change its colour"
+            case let (n?, nil): return "Rename \(mode) to \(n)"
+            case (nil, _?): return "Change \(mode)'s colour"
+            default: return "Leave \(mode) as it is"
+            }
+        case "remove_mode":
+            let open = Store.mode(byName: p.mode, ctx).map { m in openTasks(in: m, ctx) } ?? 0
+            return "Delete \(mode)" + (open == 0 ? "" : open == 1 ? " and its 1 open task" : " and its \(open) open tasks")
+        case "start_mode":
+            return "Switch to \(mode) and start the clock"
+        case "add_project":
+            return "New project in \(mode): \(p.name ?? "untitled")"
+        case "edit_project":
+            let proj = p.project ?? "a project"
+            if let n = p.name, n.caseInsensitiveCompare(proj) != .orderedSame {
+                return "Rename \(proj) to \(n)" + (p.goal == nil ? "" : " and update its goal")
+            }
+            return "Update \(proj)'s goal"
         default:
             return "Something this version doesn't know yet"
         }
     }
 
-    /// The task lines of an add_tasks suggestion, to show under the card.
-    func lines(_ s: Suggestion) -> [String] { s.type == "add_tasks" ? (s.payload.tasks ?? []) : [] }
+    /// Extra lines under a card: the tasks to add, a project's goal, a new mode's projects.
+    func lines(_ s: Suggestion) -> [String] {
+        let p = s.payload
+        switch s.type {
+        case "add_tasks": return p.tasks ?? []
+        case "add_mode":
+            var l = (p.projects ?? []).map { $0.name + ($0.goal.map { " — " + $0 } ?? "") }
+            if let t = p.daily_target_minutes, t > 0 { l.insert("Daily target \(fmt(TimeInterval(t * 60)))", at: 0) }
+            return l
+        case "add_project", "edit_project": return p.goal.map { ["Goal: " + $0] } ?? []
+        default: return []
+        }
+    }
 
-    private func apply(_ s: Suggestion, _ ctx: ModelContext) -> String? {
+    private func openTasks(in m: Mode, _ ctx: ModelContext) -> Int {
+        let id = m.id
+        return (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id && !$0.done }))) ?? 0
+    }
+
+    private func apply(_ s: Suggestion, _ ctx: ModelContext) throws -> String {
         let p = s.payload
         let modes = Store.modes(ctx)
-        let named = p.mode.flatMap { n in modes.first { $0.name.caseInsensitiveCompare(n) == .orderedSame || $0.id.uuidString.caseInsensitiveCompare(n) == .orderedSame } }
+        let named = Store.mode(byName: p.mode, ctx)
+        let gone = Backend.Failure(message: "Couldn't find that mode or task any more.")
+        func clean(_ t: String?) -> String? {
+            let v = t?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return v.isEmpty ? nil : String(v.prefix(40))
+        }
+        func taken(_ name: String, except: UUID? = nil) -> Bool {
+            modes.contains { $0.id != except && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        }
         switch s.type {
         case "add_tasks":
-            guard let m = named ?? Store.mode(Clock.activeModeID, ctx) ?? modes.first else { return nil }
+            guard let m = named ?? Store.mode(Clock.activeModeID, ctx) ?? modes.first else { throw gone }
             let proj = project(p.project, in: m, ctx)
             let lines = (p.tasks ?? []).map(CaptureParser.clean).filter { !$0.isEmpty }
             let now = Date.now
@@ -153,19 +227,19 @@ final class GrokLink {
             try? ctx.save()
             return lines.count == 1 ? "Added to \(m.name)" : "Added \(lines.count) tasks to \(m.name)"
         case "move_task":
-            guard let m = named, let t = task(p.task_id, ctx) else { return nil }
+            guard let m = named, let t = task(p.task_id, ctx) else { throw gone }
             t.modeID = m.id
             t.projectID = project(p.project, in: m, ctx)?.id
             try? ctx.save()
             return "Moved to \(m.name)"
         case "daily_target":
-            guard let m = named else { return nil }
+            guard let m = named else { throw gone }
             m.targetMinutes = max(0, min(24 * 60, p.minutes ?? 0))
             try? ctx.save()
             Clock.changed(ctx)
             return "\(m.name) target set"
         case "auto_switch":
-            guard let m = named else { return nil }
+            guard let m = named else { throw gone }
             m.rules = (p.times ?? []).compactMap { t in
                 let hm = t.time.split(separator: ":").compactMap { Int($0) }
                 guard hm.count == 2, (0..<24).contains(hm[0]), (0..<60).contains(hm[1]) else { return nil }
@@ -174,8 +248,58 @@ final class GrokLink {
             try? ctx.save()
             Clock.markPastFired(ctx)
             return "\(m.name) auto-switch updated"
+        case "add_mode":
+            guard let name = clean(p.name) else { throw gone }
+            guard !taken(name) else { throw Backend.Failure(message: "You already have a mode called \(name).") }
+            let used = Set(modes.map { $0.colorHex.uppercased() })
+            let hex = s.color ?? Palette.swatches.first { !used.contains($0.uppercased()) } ?? Palette.swatches[4]
+            let m = Mode(name: name, colorHex: hex, order: (modes.map(\.order).max() ?? -1) + 1)
+            m.targetMinutes = max(0, min(24 * 60, p.daily_target_minutes ?? 0))
+            ctx.insert(m)
+            for (i, np) in (p.projects ?? []).enumerated() {
+                guard let pn = clean(np.name) else { continue }
+                ctx.insert(Project(modeID: m.id, name: pn, goal: np.goal ?? "", order: i))
+            }
+            try? ctx.save()
+            Clock.changed(ctx)
+            return "Added \(name)"
+        case "edit_mode":
+            guard let m = named else { throw gone }
+            if let n = clean(p.name) {
+                guard !taken(n, except: m.id) else { throw Backend.Failure(message: "You already have a mode called \(n).") }
+                m.name = n
+            }
+            if let c = s.color { m.colorHex = c }
+            try? ctx.save()
+            Clock.changed(ctx)
+            return "\(m.name) updated"
+        case "remove_mode":
+            guard let m = named else { throw gone }
+            guard modes.count > 1 else { throw Backend.Failure(message: "That's your only mode, so it stays.") }
+            let name = m.name
+            Store.deleteMode(m, ctx)
+            return "Deleted \(name)"
+        case "start_mode":
+            guard let m = named else { throw gone }
+            Clock.start(m.id, ctx)
+            return "\(m.name) started"
+        case "add_project":
+            guard let m = named, let name = clean(p.name) else { throw gone }
+            let existing = Store.projects(ctx).filter { $0.modeID == m.id }
+            guard !existing.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+                throw Backend.Failure(message: "\(m.name) already has \(name).")
+            }
+            ctx.insert(Project(modeID: m.id, name: name, goal: p.goal ?? "", order: (existing.map(\.order).max() ?? -1) + 1))
+            try? ctx.save()
+            return "Added \(name) to \(m.name)"
+        case "edit_project":
+            guard let m = named, let proj = project(p.project, in: m, ctx) else { throw gone }
+            if let n = clean(p.name) { proj.name = n }
+            if let g = p.goal { proj.goal = g }
+            try? ctx.save()
+            return "\(proj.name) updated"
         default:
-            return nil
+            throw Backend.Failure(message: "This version doesn't know how to do that yet. Update the app.")
         }
     }
 
@@ -254,6 +378,7 @@ final class GrokLink {
             return [
                 "id": m.id.uuidString,
                 "name": m.name,
+                "color": m.colorHex,
                 "daily_target_minutes": m.targetMinutes,
                 "auto_switch": m.rules.map { ["time": String(format: "%02d:%02d", $0.hour, $0.minute), "days": $0.days.rawValue] },
                 "projects": projects.filter { $0.modeID == m.id }.map { ["name": $0.name, "goal": $0.goal] },
@@ -267,6 +392,7 @@ final class GrokLink {
 
         return [
             "app": "simple complex",
+            "color_swatches": Palette.swatches,
             "schema_version": 1,
             "generated_at": iso.string(from: now),
             "timezone": TimeZone.current.identifier,
@@ -315,6 +441,13 @@ final class GrokLink {
         - move_task: {"task_id":"<id from sc_read>","mode":"Admin","project":null}
         - daily_target: {"mode":"Build","minutes":180}  (0 clears it)
         - auto_switch: {"mode":"Work","times":[{"time":"09:00","days":"weekdays"}]}  (days: weekdays, everyDay or weekends; this replaces that mode's times; an empty list stops it)
+        - add_mode: {"name":"Study","color":"#2F7FBF","daily_target_minutes":60,"projects":[{"name":"Thesis","goal":"Draft by March"}]}  (color, target and projects optional)
+        - edit_mode: {"mode":"Admin","name":"Life admin","color":"#E0B43A"}  (rename, recolour or both)
+        - remove_mode: {"mode":"Off"}  (deletes the mode with its tasks and projects; past time stays in my history; only suggest this if I ask)
+        - start_mode: {"mode":"Build"}  (switches to that mode and starts the clock when I tap Add)
+        - add_project: {"mode":"Build","name":"Rooms","goal":"Beta by February"}  (goal optional)
+        - edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}  (name and goal optional)
+        For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
 
         ## See what I did with your suggestions

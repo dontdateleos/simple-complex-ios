@@ -139,9 +139,12 @@ struct SuggestionCards: View {
     private func card(_ s: Suggestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(s.sender) suggests").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
-            Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
+            HStack(spacing: 8) {
+                if let c = s.color { Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
+                Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
+            }
             let lines = link.lines(s)
-            if lines.count > 1 {
+            if lines.count > (s.type == "add_tasks" ? 1 : 0) {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(lines.prefix(8).enumerated()), id: \.offset) { _, l in
                         Text("· " + l).font(.subheadline).foregroundStyle(Color.ink)
@@ -153,11 +156,11 @@ struct SuggestionCards: View {
                 Text(note).font(.footnote).foregroundStyle(Color.mute)
             }
             HStack(spacing: 10) {
-                Button("Add") { decide(s, add: true) }
+                Button(s.actionLabel) { decide(s, add: true) }
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 18).frame(minHeight: 44)
-                    .background(Color.ink, in: Capsule())
-                    .foregroundStyle(Color.paper)
+                    .background(s.isDestructive ? Color(hex: "#B3261E") : Color.ink, in: Capsule())
+                    .foregroundStyle(s.isDestructive ? .white : Color.paper)
                 Button("Let go") { decide(s, add: false) }
                     .font(.subheadline)
                     .padding(.horizontal, 14).frame(minHeight: 44)
@@ -174,6 +177,7 @@ struct SuggestionCards: View {
     private func decide(_ s: Suggestion, add: Bool) {
         Task {
             if let msg = await link.decide(s, add: add, ctx) { app.show(msg) }
+            app.refresh()
         }
     }
 }
