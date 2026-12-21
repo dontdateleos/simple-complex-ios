@@ -50,7 +50,7 @@ jobs:
 
       - name: Take the screenshots
         run: |
-          APP=$(find dd/Build/Products -maxdepth 2 -name "*.app" | head -1)
+          APP=$(find dd/Build/Products -maxdepth 2 -path "*iphonesimulator*" -name "SimpleComplex.app" | head -1)
           BID=com.jordandf.simplecomplex
           xcrun simctl install "$UDID" "$APP"
           xcrun simctl ui "$UDID" appearance light
