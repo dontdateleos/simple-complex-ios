@@ -28,6 +28,7 @@ struct ModesSheet: View {
                     Text("Let Grok read your tasks and time and suggest what's next.")
                 }
                 CalendarSection()
+                BlockNudgeSection()
                 Section("Follow your iPhone Focus") {
                     Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → simple complex → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
                         .font(.subheadline)
@@ -184,6 +185,24 @@ private struct ProjectRow: View {
                 ctx.delete(project)
                 try? ctx.save()
             }
+        }
+    }
+}
+
+/// The end-of-block notification: keep going, or switch to what you usually do next.
+private struct BlockNudgeSection: View {
+    @Environment(\.modelContext) private var ctx
+    @State private var on = Nudges.blockNudge
+
+    var body: some View {
+        Section {
+            Toggle("Nudge when a block ends", isOn: $on)
+                .onChange(of: on) { _, v in
+                    Nudges.blockNudge = v
+                    if v { Task { await Nudges.requestPermission(); Nudges.reschedule(ctx) } }
+                }
+        } footer: {
+            Text("When your focus block runs out, a notification offers Keep going, or a switch to the mode you usually do around then.")
         }
     }
 }

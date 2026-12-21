@@ -58,7 +58,7 @@ enum CalendarSwitch {
 
     // MARK: Remembering what already ran
 
-    private static func key(_ e: EKEvent) -> String {
+    static func key(_ e: EKEvent) -> String {
         (e.calendarItemIdentifier) + "@" + String(Int(e.startDate.timeIntervalSince1970))
     }
 
@@ -113,19 +113,26 @@ enum CalendarSwitch {
         let done = Set(fired)
         guard let e = events.first(where: { rule(for: $0, in: list) != nil && !done.contains(key($0)) }),
               let r = rule(for: e, in: list), let mode = Store.mode(r.modeID, ctx) else { return message }
-        fired = fired + [key(e)]
+        guard apply(modeID: mode.id, key: key(e), start: e.startDate, end: e.endDate, ctx) else { return message }
+        return "\(e.title ?? "Event"): switched to \(mode.name)"
+    }
 
+    /// Switch for an event (from the check, or a notification's button). Runs once per event.
+    @discardableResult
+    static func apply(modeID: UUID, key k: String, start: Date, end: Date, _ ctx: ModelContext) -> Bool {
+        guard !fired.contains(k), Date.now < end, Store.mode(modeID, ctx) != nil else { return false }
+        fired = fired + [k]
         // You started something yourself after the event began: leave it alone.
-        if let since = Clock.runningSince, since > e.startDate { return message }
-        if Clock.isRunning && Clock.activeModeID == mode.id { return message }
+        if let since = Clock.runningSince, since > start { return false }
+        if Clock.isRunning && Clock.activeModeID == modeID { return false }
 
         let previous = Clock.activeModeID
         let wasRunning = Clock.isRunning
         // Don't write over time already logged since the event began.
         let lastEnd = lastSessionEnd(ctx) ?? .distantPast
-        Clock.start(mode.id, ctx, from: max(e.startDate, wasRunning ? e.startDate : lastEnd))
-        pending = Return(eventMode: mode.id, previous: previous, wasRunning: wasRunning, end: e.endDate)
-        return "\(e.title ?? "Event"): switched to \(mode.name)"
+        Clock.start(modeID, ctx, from: max(start, wasRunning ? start : lastEnd))
+        pending = Return(eventMode: modeID, previous: previous, wasRunning: wasRunning, end: end)
+        return true
     }
 
     private static func lastSessionEnd(_ ctx: ModelContext) -> Date? {
@@ -151,6 +158,7 @@ struct CalendarSection: View {
             Toggle("Switch with your calendar", isOn: $enabled)
                 .onChange(of: enabled) { _, on in
                     CalendarSwitch.enabled = on
+                    if on { Task { await Nudges.requestPermission(); Nudges.reschedule(ctx) } }
                     if on && !CalendarSwitch.authorized {
                         Task {
                             let ok = await CalendarSwitch.requestAccess()
@@ -200,7 +208,7 @@ struct CalendarSection: View {
         } header: {
             Text("Follow your calendar")
         } footer: {
-            Text("When a matching event starts, the app switches to its mode and starts the clock from the event's start, then switches back when it ends. Words beat calendars. Switch by hand during an event and it leaves you alone. It checks while the app is open, and fills in the time when you next open it.")
+            Text("When a matching event starts you get a notification: tap Switch and the clock starts in its mode from the event's start, without opening the app. When it ends it switches back. Words beat calendars. Switch by hand during an event and it leaves you alone.")
         }
     }
 
@@ -216,5 +224,5 @@ struct CalendarSection: View {
         save()
     }
 
-    private func save() { CalendarSwitch.rules = rules }
+    private func save() { CalendarSwitch.rules = rules; Nudges.reschedule(ctx) }
 }

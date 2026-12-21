@@ -88,11 +88,12 @@ struct FocusView: View {
             Store.resetRoutines(ctx)
             runAuto()
             app.refresh()
+            Nudges.reschedule(ctx)
             Task { await GrokLink.shared.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { app.refresh(); runAuto(); Task { await GrokLink.shared.refresh() } }
-            if phase == .background { Task { await GrokLink.shared.push() } }
+            if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
             GrokLink.shared.changed()
@@ -100,7 +101,15 @@ struct FocusView: View {
         }
         .onReceive(autoTimer) { _ in runAuto() }
         .onOpenURL { handle($0) }
-        .onChange(of: app.activeID) { _, _ in projectFilter = nil }
+        .onChange(of: app.activeID) { _, _ in projectFilter = nil; Nudges.scheduleBlock(ctx) }
+        .onChange(of: app.runningSince) { _, since in
+            if since != nil && Nudges.blockNudge && !Store.defaults.bool(forKey: "nudge.asked") {
+                Store.defaults.set(true, forKey: "nudge.asked")
+                Task { await Nudges.requestPermission(); Nudges.reschedule(ctx) }
+            } else {
+                Nudges.scheduleBlock(ctx)
+            }
+        }
     }
 
     // MARK: Top
@@ -204,7 +213,7 @@ struct FocusView: View {
             Spacer(minLength: 8)
             Menu {
                 ForEach([25, 45, 60, 90, 120], id: \.self) { m in
-                    Button(m == 120 ? "2h" : "\(m)m") { Clock.blockMinutes = m; app.refresh() }
+                    Button(m == 120 ? "2h" : "\(m)m") { Clock.blockMinutes = m; app.refresh(); Nudges.scheduleBlock(ctx) }
                 }
             } label: {
                 HStack(spacing: 5) {
