@@ -61,6 +61,16 @@ struct FocusView: View {
         }
         .sheet(isPresented: $showModes, onDismiss: { app.refresh() }) { ModesSheet() }
         .onAppear {
+            #if DEBUG
+            if let screen = Shots.screen {
+                Shots.seed(ctx)
+                app.refresh()
+                showTime = screen == "time"
+                showCapture = screen == "capture"
+                showModes = screen == "modes"
+                return
+            }
+            #endif
             Store.seedIfNeeded(ctx)
             runAuto()
             app.refresh()

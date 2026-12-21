@@ -1,0 +1,78 @@
+name: Screenshots
+
+# Builds the app, runs it on an iPhone simulator in screenshot mode (App/Shots.swift, made-up data)
+# and keeps a PNG of each screen. Run by hand, or push a commit whose message contains [shots].
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  shots:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[shots]')
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then XC=$(ls -d /Applications/Xcode*.app | sort -V | tail -1); fi
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick and boot a simulator
+        run: |
+          xcrun simctl list devices available | grep -E "iPhone" | head -30
+          LINE=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1)
+          if [ -z "$LINE" ]; then LINE=$(xcrun simctl list devices available | grep -E "iPhone" | tail -1); fi
+          UDID=$(echo "$LINE" | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          echo "Using: $LINE"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build for that simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project SimpleComplex.xcodeproj -scheme SimpleComplex -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Take the screenshots
+        run: |
+          APP=$(find dd/Build/Products -maxdepth 2 -name "*.app" | head -1)
+          BID=com.jordandf.simplecomplex
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          mkdir -p shots
+          shot() { # name, then launch arguments
+            name=$1; shift
+            xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
+            SIMCTL_CHILD_TZ=Australia/Brisbane xcrun simctl launch "$UDID" "$BID" "$@"
+            sleep 7
+            xcrun simctl io "$UDID" screenshot "shots/$name.png"
+          }
+          shot 1-build   -shots focus -shotMode Build
+          shot 2-work    -shots focus -shotMode Work -shotRunning 23
+          shot 3-time    -shots time -shotMode Build
+          shot 4-capture -shots capture -shotMode Build
+          shot 5-modes   -shots modes -shotMode Build
+          shot 6-off     -shots focus -shotMode Off
+          shot 7-admin   -shots focus -shotMode Admin
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: |
+            shots
+            build.log

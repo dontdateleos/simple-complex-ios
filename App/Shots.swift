@@ -1,0 +1,91 @@
+#if DEBUG
+import Foundation
+import SwiftData
+
+/// Screenshot mode, Debug builds only. Launching with `-shots <screen>` replaces the data with a
+/// made-up day and opens one screen, so `.github/workflows/shots.yml` can photograph the app on a
+/// simulator. Screens: focus, time, capture, modes. Options: `-shotMode <mode name>` picks the mode
+/// on show, `-shotRunning <minutes>` leaves the clock running for that long.
+@MainActor
+enum Shots {
+    private static func arg(_ name: String) -> String? {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }
+
+    static var screen: String? { arg("-shots") }
+
+    static func seed(_ ctx: ModelContext) {
+        try? ctx.delete(model: TaskItem.self)
+        try? ctx.delete(model: Session.self)
+        try? ctx.delete(model: Project.self)
+        try? ctx.delete(model: Mode.self)
+
+        let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
+        let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
+        let admin = Mode(name: "Admin", colorHex: "#E6987A", order: 2)
+        let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 3)
+        let modes = [work, build, admin, off]
+        modes.forEach(ctx.insert)
+
+        let site = Project(modeID: build.id, name: "Website", goal: "Live by Friday", order: 0)
+        let letter = Project(modeID: build.id, name: "Newsletter", order: 1)
+        ctx.insert(site)
+        ctx.insert(letter)
+
+        let now = Date.now
+        var n = 0
+        func task(_ m: Mode, _ title: String, _ p: Project? = nil, done: Bool = false) {
+            n += 1
+            let t = TaskItem(modeID: m.id, projectID: p?.id, title: title, createdAt: now.addingTimeInterval(TimeInterval(n * 60 - 7200)))
+            if done { t.done = true; t.doneAt = now.addingTimeInterval(-600) }
+            ctx.insert(t)
+        }
+        task(build, "Write the pricing page", site)
+        task(build, "Pick three photos for the header", site)
+        task(build, "Draft issue 12", letter)
+        task(build, "Fix the sign-up form", site, done: true)
+        task(build, "Reply to Sam about hosting", done: true)
+        task(work, "Finish the quarterly review")
+        task(work, "Book a room for Thursday")
+        task(work, "Read the new brief")
+        task(work, "Send notes from Monday", done: true)
+        task(admin, "Renew the car registration")
+        task(admin, "Book the dentist")
+        task(admin, "Pay the power bill", done: true)
+
+        // Sessions: a made-up day, repeated with small changes over the last nine days.
+        let cal = Calendar.current
+        func session(_ m: Mode, day: Int, _ h: Int, _ min: Int, minutes: Int) {
+            let d0 = cal.startOfDay(for: cal.date(byAdding: .day, value: -day, to: now)!)
+            let start = cal.date(bySettingHour: h, minute: min, second: 0, of: d0)!
+            var end = start.addingTimeInterval(TimeInterval(minutes * 60))
+            if start >= now.addingTimeInterval(-120) { return }
+            if end > now.addingTimeInterval(-60) { end = now.addingTimeInterval(-60) }
+            ctx.insert(Session(modeID: m.id, start: start, end: end))
+        }
+        for day in 0...9 {
+            let d = cal.date(byAdding: .day, value: -day, to: now)!
+            let wd = cal.component(.weekday, from: d)
+            let weekend = wd == 1 || wd == 7
+            if !weekend {
+                session(work, day: day, 9, (day % 3) * 10, minutes: 130 + (day * 17) % 50)
+                session(admin, day: day, 11, 50, minutes: 20 + (day * 7) % 25)
+            }
+            session(off, day: day, 12, 30, minutes: 40)
+            session(build, day: day, 13, 30, minutes: 65 + (day * 23) % 70)
+            if !weekend { session(work, day: day, 15, 30, minutes: 50 + (day * 11) % 40) }
+        }
+        try? ctx.save()
+
+        let wanted = (arg("-shotMode") ?? "Build").lowercased()
+        Clock.activeModeID = (modes.first { $0.name.lowercased() == wanted } ?? build).id
+        if let m = arg("-shotRunning").flatMap(Int.init) {
+            Clock.runningSince = now.addingTimeInterval(TimeInterval(-m * 60 - 17))
+        } else {
+            Clock.runningSince = nil
+        }
+    }
+}
+#endif
