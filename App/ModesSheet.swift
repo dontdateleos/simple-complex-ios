@@ -29,6 +29,7 @@ struct ModesSheet: View {
                 }
                 CalendarSection()
                 BlockNudgeSection()
+                DayWrapSection()
                 Section {
                     Label(FileManager.default.ubiquityIdentityToken == nil ? "Sign in to iCloud to back up" : "Backed up to iCloud",
                           systemImage: FileManager.default.ubiquityIdentityToken == nil ? "icloud.slash" : "checkmark.icloud")
@@ -78,6 +79,7 @@ private struct ModeEditor: View {
     let isLast: Bool
     let move: (Int) -> Void
     let delete: () -> Void
+    @State private var showColours = false
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Project.order) private var allProjects: [Project]
 
@@ -86,16 +88,23 @@ private struct ModeEditor: View {
     var body: some View {
         Section {
             HStack(spacing: 10) {
-                Circle().fill(Color(hex: mode.colorHex)).frame(width: 18, height: 18)
+                // One dot; tap it for the swatches.
+                Button { withAnimation(.snappy) { showColours.toggle() } } label: {
+                    Circle().fill(Color(hex: mode.colorHex)).frame(width: 26, height: 26)
+                        .overlay(Circle().stroke(Color.ink.opacity(showColours ? 1 : 0.15), lineWidth: showColours ? 2.5 : 1).padding(-3))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Colour")
+                .accessibilityHint(showColours ? "Hides the colours" : "Shows the colours")
                 TextField("Name", text: $mode.name).font(.title3.weight(.bold))
                 Button { move(-1) } label: { Image(systemName: "arrow.up") }.disabled(isFirst).buttonStyle(.borderless)
                 Button { move(1) } label: { Image(systemName: "arrow.down") }.disabled(isLast).buttonStyle(.borderless)
             }
 
-            // Two rows of six, so every colour shows.
+            if showColours {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 12) {
                     ForEach(Palette.swatches, id: \.self) { hex in
-                        Button { mode.colorHex = hex; Clock.changed(ctx) } label: {
+                        Button { mode.colorHex = hex; Clock.changed(ctx); withAnimation(.snappy) { showColours = false } } label: {
                             Circle().fill(Color(hex: hex)).frame(width: 30, height: 30)
                                 .overlay(Circle().stroke(Color.ink, lineWidth: hex.uppercased() == mode.colorHex.uppercased() ? 3 : 0).padding(-3))
                         }
@@ -104,6 +113,7 @@ private struct ModeEditor: View {
                     }
             }
             .padding(.vertical, 6)
+            }
 
             ForEach(projects) { p in ProjectRow(project: p) }
             Button {

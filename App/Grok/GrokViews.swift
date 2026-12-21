@@ -6,6 +6,7 @@ import UIKit
 struct GrokPage: View {
     @State private var link = GrokLink.shared
     @AppStorage("grok.canRead", store: Store.defaults) private var canRead = true
+    @AppStorage("grok.calendar", store: Store.defaults) private var shareCalendar = true
     @State private var label = "Grok"
     @State private var newKey: String?
     @State private var copied = false
@@ -35,6 +36,15 @@ struct GrokPage: View {
                             Text(canRead ? "Modes, projects, tasks and time" : "It can only send suggestions")
                                 .font(.footnote).foregroundStyle(Color.mute)
                         }
+                    }
+                    if canRead {
+                        Toggle(isOn: $shareCalendar) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Include today's calendar")
+                                Text("Event titles and times, for its morning plan").font(.footnote).foregroundStyle(Color.mute)
+                            }
+                        }
+                        .onChange(of: shareCalendar) { _, _ in link.changed() }
                     }
                     Button(making ? "Making…" : "Make a key and copy") { Task { await make() } }
                         .disabled(making)
@@ -125,25 +135,65 @@ struct SuggestionCards: View {
     @State private var link = GrokLink.shared
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
+    @State private var expanded: Set<String> = []
 
     var body: some View {
         if !link.suggestions.isEmpty {
-            VStack(spacing: 10) {
-                ForEach(link.suggestions) { s in card(s) }
+            VStack(spacing: 8) {
+                ForEach(link.suggestions) { s in
+                    if expanded.contains(s.id) { card(s) } else { line(s) }
+                }
             }
             .padding(.top, 10)
             .animation(.easeOut(duration: 0.2), value: link.suggestions)
         }
     }
 
+    /// Folded: one line with the yes button. Tap the words to see the detail and the reason.
+    private func line(_ s: Suggestion) -> some View {
+        HStack(spacing: 10) {
+            Button { withAnimation(.snappy) { _ = expanded.insert(s.id) } } label: {
+                HStack(spacing: 8) {
+                    if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex {
+                        Circle().fill(Color(hex: c)).frame(width: 12, height: 12)
+                    }
+                    (Text("\(s.sender): ").foregroundColor(Color.mute) + Text(link.describe(s, ctx)).foregroundColor(Color.ink))
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the detail")
+            Button(s.actionLabel) { decide(s, add: true) }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14).frame(minHeight: 34)
+                .background(s.isDestructive ? Color(hex: "#B3261E") : Color.ink, in: Capsule())
+                .foregroundStyle(s.isDestructive ? .white : Color.paper)
+                .buttonStyle(.plain)
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
+        .background(Color.card, in: Capsule())
+    }
+
     private func card(_ s: Suggestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(s.sender) suggests").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+            Button { withAnimation(.snappy) { _ = expanded.remove(s.id) } } label: {
+                HStack {
+                    Text("\(s.sender) suggests").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                    Spacer()
+                    Image(systemName: "chevron.up").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Fold")
             HStack(spacing: 8) {
                 if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
                 Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
             }
-            let lines = link.lines(s)
+            let lines = link.lines(s, ctx)
             // One plain task is already in the title; show it again only if it has steps or repeats, or splits another.
             let single = s.type == "add_tasks" && lines.count == 1 && s.payload.replaces == nil && lines[0] == s.payload.tasks?.first?.title
             if !lines.isEmpty && !single {

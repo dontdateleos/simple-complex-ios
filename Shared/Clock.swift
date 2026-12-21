@@ -100,7 +100,8 @@ enum Clock {
         WidgetCenter.shared.reloadAllTimelines()
         let context = ctx ?? ModelContext(Store.container)
         let mode = Store.mode(activeModeID, context)
-        LiveActivity.sync(mode: mode, since: runningSince, block: blockMinutes)
+        let next = mode.flatMap { m in runningSince.flatMap { suggestedNext(after: m.id, at: $0.addingTimeInterval(TimeInterval(blockMinutes * 60)), context) } }
+        LiveActivity.sync(mode: mode, since: runningSince, block: blockMinutes, next: next)
     }
 
     // MARK: Reading time
@@ -128,6 +129,23 @@ enum Clock {
     /// What a mode's ring fills toward: its daily target if set, otherwise the focus block.
     static func goal(for mode: Mode) -> TimeInterval {
         TimeInterval((mode.targetMinutes > 0 ? mode.targetMinutes : blockMinutes) * 60)
+    }
+
+    /// The mode you most often spent time in around this hour over the last two weeks (not the current one).
+    static func suggestedNext(after current: UUID, at time: Date, _ ctx: ModelContext) -> Mode? {
+        let cal = Calendar.current
+        let hour = cal.component(.hour, from: time)
+        let from = cal.date(byAdding: .day, value: -14, to: cal.startOfDay(for: .now))!
+        let sessions = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.start >= from }))) ?? []
+        var score: [UUID: TimeInterval] = [:]
+        for s in sessions where s.modeID != current {
+            let h = cal.component(.hour, from: s.start)
+            if abs(h - hour) <= 1 { score[s.modeID, default: 0] += s.end.timeIntervalSince(s.start) }
+        }
+        let modes = Store.modes(ctx).filter { $0.id != current }
+        if let best = score.max(by: { $0.value < $1.value })?.key, let m = modes.first(where: { $0.id == best }) { return m }
+        // No history yet: the next mode along, skipping rest modes.
+        return modes.first { !$0.isRest } ?? modes.first
     }
 
     // MARK: Auto-switch
@@ -185,6 +203,12 @@ struct ClockAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var start: Date
         var blockMinutes: Int
+        /// Where the end-of-block button switches to: the mode you usually do next.
+        var nextID: UUID? = nil
+        var nextName: String? = nil
+        var nextHex: String? = nil
+
+        var blockEnd: Date { start.addingTimeInterval(TimeInterval(blockMinutes * 60)) }
     }
     var modeName: String
     var colorHex: String
@@ -192,16 +216,18 @@ struct ClockAttributes: ActivityAttributes {
 
 @MainActor
 enum LiveActivity {
-    static func sync(mode: Mode?, since: Date?, block: Int) {
+    static func sync(mode: Mode?, since: Date?, block: Int, next: Mode? = nil) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let name = mode?.name, hex = mode?.colorHex
+        let nextID = next?.id, nextName = next?.name, nextHex = next?.colorHex
         Task {
             let current = Activity<ClockAttributes>.activities
             guard let since, let name, let hex else {
                 for a in current { await a.end(nil, dismissalPolicy: .immediate) }
                 return
             }
-            let state = ClockAttributes.ContentState(start: since, blockMinutes: block)
+            let state = ClockAttributes.ContentState(start: since, blockMinutes: block,
+                                                     nextID: nextID, nextName: nextName, nextHex: nextHex)
             if let a = current.first, a.attributes.modeName == name {
                 await a.update(ActivityContent(state: state, staleDate: nil))
                 return

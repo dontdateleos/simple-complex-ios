@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import EventKit
 
 // Grok link: the phone uploads a summary (modes, projects, tasks, time) after changes and when
 // the app opens; Grok reads it with a key and sends suggestions, which wait for Add or Let go.
@@ -38,6 +39,8 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         var goal: String?
         var daily_target_minutes: Int?
         var projects: [NewProject]?
+        /// plan_day: up to three open tasks to do first today.
+        var task_ids: [String]?
     }
 
     struct NewProject: Decodable, Hashable { let name: String; let goal: String? }
@@ -106,7 +109,7 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         switch type {
         case "add_tasks" where payload.replaces != nil: "Split"
         case "add_tasks", "add_mode", "add_project": "Add"
-        case "start_mode": "Start"
+        case "start_mode", "plan_day": "Start"
         case "remove_mode": "Delete"
         case "move_task": "Move"
         case "drop_task": "Drop"
@@ -230,6 +233,9 @@ final class GrokLink {
             return "Delete \(mode)" + (open == 0 ? "" : open == 1 ? " and its 1 open task" : " and its \(open) open tasks")
         case "start_mode":
             return "Switch to \(mode) and start the clock"
+        case "plan_day":
+            let n = planned(s, ctx).count
+            return "Start the day in \(mode)" + (n == 0 ? "" : n == 1 ? " with 1 task" : " with \(n) tasks")
         case "add_project":
             return "New project in \(mode): \(p.name ?? "untitled")"
         case "edit_project":
@@ -244,9 +250,10 @@ final class GrokLink {
     }
 
     /// Extra lines under a card: the tasks to add, a project's goal, a new mode's projects.
-    func lines(_ s: Suggestion) -> [String] {
+    func lines(_ s: Suggestion, _ ctx: ModelContext) -> [String] {
         let p = s.payload
         switch s.type {
+        case "plan_day": return planned(s, ctx).map(\.title)
         case "add_tasks": return (p.tasks ?? []).map(\.summary)
         case "add_mode":
             var l = (p.projects ?? []).map { $0.name + ($0.goal.map { " — " + $0 } ?? "") }
@@ -255,6 +262,11 @@ final class GrokLink {
         case "add_project", "edit_project": return p.goal.map { ["Goal: " + $0] } ?? []
         default: return []
         }
+    }
+
+    /// A plan's tasks that still exist and are open, at most three.
+    private func planned(_ s: Suggestion, _ ctx: ModelContext) -> [TaskItem] {
+        Array((s.payload.task_ids ?? []).compactMap { task($0, ctx) }.filter { !$0.done }.prefix(3))
     }
 
     private func openTasks(in m: Mode, _ ctx: ModelContext) -> Int {
@@ -365,6 +377,14 @@ final class GrokLink {
             guard let m = named else { throw gone }
             Clock.start(m.id, ctx)
             return "\(m.name) started"
+        case "plan_day":
+            guard let m = named else { throw gone }
+            let today = TaskItem.dayKey(.now)
+            let picks = planned(s, ctx)
+            picks.forEach { $0.focusDay = today }
+            try? ctx.save()
+            Clock.start(m.id, ctx)
+            return picks.isEmpty ? "\(m.name) started" : "\(m.name) started · \(picks.count) for today"
         case "add_project":
             guard let m = named, let name = clean(p.name) else { throw gone }
             let existing = Store.projects(ctx).filter { $0.modeID == m.id }
@@ -469,6 +489,7 @@ final class GrokLink {
                                             "added": iso.string(from: t.createdAt), "open_days": t.daysOpen(now: now)]
                     if !t.steps.isEmpty { d["steps"] = t.steps.map { ["title": $0.title, "done": t.isTicked($0)] } }
                     if !t.note.isEmpty { d["note"] = t.note }
+                    if t.isFocus(on: now) { d["planned_for_today"] = true }
                     return d
                 },
                 "routines": mine.filter(\.repeats).map { t -> [String: Any] in
@@ -490,7 +511,7 @@ final class GrokLink {
         return [
             "app": "simple complex",
             "color_swatches": Palette.swatches,
-            "schema_version": 2,
+            "schema_version": 3,
             "generated_at": iso.string(from: now),
             "timezone": TimeZone.current.identifier,
             "clock": [
@@ -500,7 +521,30 @@ final class GrokLink {
             ],
             "modes": modeList,
             "last_14_days": days,
+            "day_ends_at": String(format: "%02d:%02d", DayWrap.minutes / 60, DayWrap.minutes % 60),
+            "today_calendar": calendarToday(now) as Any,
         ]
+    }
+
+    /// Today's timed events, if calendar access is on and Grok is allowed to see them. Titles and times only.
+    private static func calendarToday(_ now: Date) -> [[String: Any]]? {
+        guard Store.defaults.object(forKey: "grok.calendar") as? Bool ?? true, CalendarSwitch.authorized else { return nil }
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: now)
+        guard let end = cal.date(byAdding: .day, value: 1, to: start) else { return nil }
+        let store = CalendarSwitch.store
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        let hm = { (d: Date) in f.string(from: d) }
+        return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
+            .filter { !$0.isAllDay && $0.status != .canceled }
+            .sorted { $0.startDate < $1.startDate }
+            .prefix(20)
+            .map { e in
+                let mode = CalendarSwitch.rule(for: e, in: CalendarSwitch.rules).flatMap { r in Store.mode(r.modeID, ModelContext(Store.container))?.name }
+                return ["title": e.title ?? "", "start": hm(e.startDate), "end": hm(e.endDate), "switches_to": mode as Any]
+            }
     }
 
     // MARK: The briefing copied with a key
@@ -548,12 +592,16 @@ final class GrokLink {
         - edit_mode: {"mode":"Admin","name":"Life admin","color":"#DDAA3A"}  (rename, recolour or both)
         - remove_mode: {"mode":"Off"}  (deletes the mode with its tasks and projects; past time stays in my history; only suggest this if I ask)
         - start_mode: {"mode":"Build"}  (switches to that mode and starts the clock when I tap Add)
+        - plan_day: {"mode":"Build","task_ids":["<id>","<id>","<id>"]}  (my morning plan: the mode to start in and up to three open tasks to do first; one tap starts the clock and puts those tasks at the top marked Today)
         - add_project: {"mode":"Build","name":"Rooms","goal":"Beta by February"}  (goal optional)
         - edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}  (name and goal optional)
         For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
         Tasks with `open_days` of 3 or more are stuck: offer to split them into smaller steps or drop them, one suggestion each, never both for the same task.
         `routines` shows how my repeating tasks and habits are going (done vs due over the last 7 days, streaks). When one slips, coach: suggest making it smaller (split it, fewer times a day) or dropping a step, never piling on more.
+
+        ## Every morning
+        If you can run scheduled tasks, each morning before \(DayWrap.minutes >= 12 * 60 ? "work" : "the day") starts: read my app, then send one plan_day. Look at `today_calendar` (my timed events today, if I've shared them), tasks with `planned_for_today`, stuck tasks (high `open_days`) and how my modes went yesterday. Pick the mode that fits the first free stretch, and three small tasks from it. Put the reasoning in p_note in one sentence. Don't plan anything after `day_ends_at`.
 
         ## See what I did with your suggestions
         POST \(base)/sc_suggestions

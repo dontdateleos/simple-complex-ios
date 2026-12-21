@@ -54,6 +54,7 @@ enum Nudges {
             registerCategories(ctx)
             scheduleCalendar(ctx)
             scheduleBlock(ctx)
+            DayWrap.schedule(ctx)
         }
     }
 
@@ -96,11 +97,12 @@ enum Nudges {
     /// When the running block runs out: keep going, or switch to the mode you usually do next.
     static func scheduleBlock(_ ctx: ModelContext) {
         center.removePendingNotificationRequests(withIdentifiers: ["block"])
-        guard blockNudge, let since = Clock.runningSince, let current = Clock.activeModeID else { return }
+        guard blockNudge, let since = Clock.runningSince, let current = Clock.activeModeID,
+              Store.mode(current, ctx)?.isRest != true else { return }
         let fire = since.addingTimeInterval(TimeInterval(Clock.blockMinutes * 60))
         guard fire > .now.addingTimeInterval(5) else { return }
         let name = Store.mode(current, ctx)?.name ?? "This mode"
-        let next = suggestedNext(after: current, at: fire, ctx)
+        let next = Clock.suggestedNext(after: current, at: fire, ctx)
         let c = UNMutableNotificationContent()
         c.title = "\(name): \(Clock.blockMinutes == 120 ? "2h" : "\(Clock.blockMinutes)m") done"
         c.body = next.map { "Keep going, or switch to \($0.name)?" } ?? "Keep going, or take a break?"
@@ -112,28 +114,16 @@ enum Nudges {
         center.add(req)
     }
 
-    /// The mode you most often spent time in around this hour over the last two weeks (not the current one).
-    static func suggestedNext(after current: UUID, at time: Date, _ ctx: ModelContext) -> Mode? {
-        let cal = Calendar.current
-        let hour = cal.component(.hour, from: time)
-        let from = cal.date(byAdding: .day, value: -14, to: cal.startOfDay(for: .now))!
-        let sessions = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.start >= from }))) ?? []
-        var score: [UUID: TimeInterval] = [:]
-        for s in sessions where s.modeID != current {
-            let h = cal.component(.hour, from: s.start)
-            if abs(h - hour) <= 1 { score[s.modeID, default: 0] += s.end.timeIntervalSince(s.start) }
-        }
-        let modes = Store.modes(ctx).filter { $0.id != current }
-        if let best = score.max(by: { $0.value < $1.value })?.key, let m = modes.first(where: { $0.id == best }) { return m }
-        // No history yet: the next mode along, skipping rest modes.
-        return modes.first { !$0.isRest } ?? modes.first
-    }
-
     // MARK: Answering a button
 
     static func handle(_ info: [AnyHashable: Any], action: String) {
         let ctx = ModelContext(Store.container)
         let kind = info["kind"] as? String
+        if kind == "wrap" {
+            DayWrap.pending = true
+            NotificationCenter.default.post(name: DayWrap.openNotice, object: nil)
+            return
+        }
         guard let id = (info["mode"] as? String).flatMap(UUID.init(uuidString:)) else { return }
         if kind == "cal", action == "switch" || action == UNNotificationDefaultActionIdentifier {
             let start = Date(timeIntervalSince1970: info["start"] as? Double ?? Date.now.timeIntervalSince1970)

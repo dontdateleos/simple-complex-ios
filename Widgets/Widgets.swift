@@ -156,25 +156,73 @@ struct CurrentModeView: View {
 
 // MARK: - Live Activity (Lock Screen + Dynamic Island)
 
+/// The block as a ring that fills on its own until the block runs out.
+private struct BlockRing: View {
+    let state: ClockAttributes.ContentState
+    let color: Color
+    var line: CGFloat = 3
+
+    var body: some View {
+        ProgressView(timerInterval: state.start...max(state.blockEnd, state.start.addingTimeInterval(60)), countsDown: false) {
+            EmptyView()
+        } currentValueLabel: {
+            EmptyView()
+        }
+        .progressViewStyle(.circular)
+        .tint(color)
+    }
+}
+
+/// "Switch to Admin": the end-of-block nudge, right on the Lock Screen and in the Dynamic Island.
+private struct SwitchButton: View {
+    let state: ClockAttributes.ContentState
+    let on: Color
+
+    var body: some View {
+        if let id = state.nextID, let name = state.nextName {
+            Button(intent: StartModeIntent(mode: ModeEntity(id: id, name: name, colorHex: state.nextHex ?? "#2626D1"))) {
+                HStack(spacing: 6) {
+                    Circle().fill(Color(hex: state.nextHex ?? "#2626D1")).frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(on.opacity(0.5), lineWidth: 1))
+                    Text("Switch to \(name)").font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(on.opacity(0.18), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 struct ClockLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ClockAttributes.self) { context in
             let on = Palette.on(context.attributes.colorHex)
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(context.attributes.modeName).font(.system(size: 30, weight: .heavy)).tracking(-1)
-                    Text("of \(context.state.blockMinutes)m block").font(.subheadline).opacity(0.85)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    BlockRing(state: context.state, color: on)
+                        .frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(context.attributes.modeName).font(.system(size: 26, weight: .heavy)).tracking(-1)
+                        Text("of \(context.state.blockMinutes)m block").font(.subheadline).opacity(0.85)
+                    }
+                    Spacer()
+                    Text(context.state.start, style: .timer)
+                        .font(.system(size: 32, weight: .semibold))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 130, alignment: .trailing)
                 }
-                Spacer()
-                Text(context.state.start, style: .timer)
-                    .font(.system(size: 34, weight: .semibold))
-                    .monospacedDigit()
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 130, alignment: .trailing)
-                Button(intent: ToggleClockIntent()) {
-                    Image(systemName: "pause.fill").frame(width: 40, height: 40).background(on.opacity(0.18), in: Circle())
+                HStack(spacing: 8) {
+                    Button(intent: ToggleClockIntent()) {
+                        Image(systemName: "pause.fill").frame(width: 36, height: 36).background(on.opacity(0.18), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Pause")
+                    Spacer()
+                    SwitchButton(state: context.state, on: on)
                 }
-                .buttonStyle(.plain)
             }
             .padding(18)
             .foregroundStyle(on)
@@ -182,10 +230,12 @@ struct ClockLiveActivity: Widget {
             .activitySystemActionForegroundColor(on)
         } dynamicIsland: { context in
             let tint = Color(hex: context.attributes.colorHex)
+            // On the black island a dark mode colour would vanish, so the ring uses a lighter tint.
+            let ring = Palette.isLight(context.attributes.colorHex) ? tint : Palette.tint(context.attributes.colorHex)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
-                        Circle().fill(tint).frame(width: 16, height: 16)
+                        BlockRing(state: context.state, color: ring).frame(width: 22, height: 22)
                         Text(context.attributes.modeName).font(.headline)
                     }
                 }
@@ -194,15 +244,23 @@ struct ClockLiveActivity: Widget {
                         .frame(maxWidth: 90, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Button(intent: ToggleClockIntent()) { Label("Pause", systemImage: "pause.fill") }
-                        .tint(tint)
+                    HStack(spacing: 8) {
+                        Button(intent: ToggleClockIntent()) {
+                            Image(systemName: "pause.fill").frame(width: 36, height: 36).background(.white.opacity(0.15), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Pause")
+                        Spacer()
+                        SwitchButton(state: context.state, on: .white)
+                    }
+                    .foregroundStyle(.white)
                 }
             } compactLeading: {
-                Circle().fill(tint).frame(width: 14, height: 14)
+                BlockRing(state: context.state, color: ring).frame(width: 18, height: 18)
             } compactTrailing: {
                 Text(context.state.start, style: .timer).monospacedDigit().frame(maxWidth: 48)
             } minimal: {
-                Circle().fill(tint).frame(width: 14, height: 14)
+                BlockRing(state: context.state, color: ring).frame(width: 18, height: 18)
             }
             .keylineTint(tint)
         }

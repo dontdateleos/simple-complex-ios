@@ -19,7 +19,19 @@ struct FocusView: View {
     @State private var showCapture = false
     @State private var showModes = false
     @State private var confirmDelete: Mode?
+    @State private var showWrap = false
     @FocusState private var addFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // The colour that fills the top, and the next one pouring out of its dot.
+    @State private var shownHex: String?
+    @State private var pourHex: String?
+    @State private var pourOrigin: CGPoint = .zero
+    @State private var pourScale: CGFloat = 0
+    @State private var dotCenters: [UUID: CGPoint] = [:]
+    // The goal moment.
+    @State private var pulse = false
+    @State private var cheers = 0
 
     private let autoTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
@@ -38,7 +50,7 @@ struct FocusView: View {
             .background {
                 // Colour above, paper below, so overscrolling never shows a gap.
                 VStack(spacing: 0) {
-                    Color(hex: hex)
+                    flood(shownHex ?? hex)
                     Color.paper
                 }
                 .ignoresSafeArea()
@@ -62,6 +74,7 @@ struct FocusView: View {
                 .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showModes, onDismiss: { app.refresh() }) { ModesSheet() }
+        .sheet(isPresented: $showWrap) { WrapSheet().presentationDetents([.large]) }
         .confirmationDialog("Delete \(confirmDelete?.name ?? "mode")?",
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                             titleVisibility: .visible) {
@@ -80,6 +93,7 @@ struct FocusView: View {
                 showTime = screen == "time"
                 showCapture = screen == "capture"
                 showModes = screen == "modes"
+                showWrap = screen == "wrap"
                 return
             }
             #endif
@@ -89,10 +103,11 @@ struct FocusView: View {
             runAuto()
             app.refresh()
             Nudges.reschedule(ctx)
+            openWrapIfAsked()
             Task { await GrokLink.shared.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.refresh(); runAuto(); Task { await GrokLink.shared.refresh() } }
+            if phase == .active { app.refresh(); runAuto(); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
@@ -100,6 +115,8 @@ struct FocusView: View {
             WidgetCenter.shared.reloadTimelines(ofKind: "Habits")
         }
         .onReceive(autoTimer) { _ in runAuto() }
+        .onReceive(NotificationCenter.default.publisher(for: DayWrap.openNotice)) { _ in openWrapIfAsked() }
+        .onChange(of: hex) { old, new in pour(from: old, to: new) }
         .onOpenURL { handle($0) }
         .onChange(of: app.activeID) { _, _ in projectFilter = nil; Nudges.scheduleBlock(ctx) }
         .onChange(of: app.runningSince) { _, since in
@@ -117,15 +134,21 @@ struct FocusView: View {
     @ViewBuilder
     private func top(hex: String) -> some View {
         let on = Palette.on(hex)
+        let rest = current?.isRest == true
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             let totals = Clock.totals(on: tl.date, ctx)
             let running = app.runningSince != nil
             let elapsed = app.runningSince.map { tl.date.timeIntervalSince($0) } ?? 0
             let block = TimeInterval(app.block * 60)
+            let todayHere = current.map { totals[$0.id] ?? 0 } ?? 0
+            let goal = current.map { Clock.goal(for: $0) } ?? block
+            let hit = !rest && goal > 0 && todayHere >= goal
 
             ZStack(alignment: .topLeading) {
-                BlobView(color: Palette.tint(hex), fast: running)
+                BlobView(color: Palette.tint(hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running)), fast: running)
                     .frame(width: 440, height: 440)
+                    .scaleEffect(pulse ? 1.22 : 1)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.45), value: pulse)
                     .offset(x: 170, y: -70)
                     .allowsHitTesting(false)
 
@@ -141,15 +164,16 @@ struct FocusView: View {
                         .minimumScaleFactor(0.45)
                         .contentTransition(.opacity)
 
-                    let todayHere = current.map { totals[$0.id] ?? 0 } ?? 0
-                    let goal = current.map { Clock.goal(for: $0) } ?? block
-                    timerRow(running: running, elapsed: elapsed, block: block, today: todayHere, on: on)
+                    timerRow(running: running, elapsed: elapsed, block: block, today: todayHere, rest: rest, on: on)
                         .padding(.top, 10)
 
-                    progressBar(value: running ? elapsed / block : todayHere / goal, on: on)
-                        .padding(.top, 12)
-                    progressLabel(running: running, elapsed: elapsed, block: block, today: todayHere, goal: goal)
-                        .padding(.top, 6)
+                    // Rest has no target to hit, so no bar.
+                    if !rest {
+                        progressBar(value: running ? elapsed / block : todayHere / goal, done: hit && !running, on: on, behind: flood(shownHex ?? hex, tl.date))
+                            .padding(.top, 12)
+                        progressLabel(running: running, elapsed: elapsed, block: block, today: todayHere, goal: goal)
+                            .padding(.top, 6)
+                    }
 
                     dots(totals: totals, on: on)
                         .padding(.top, 22)
@@ -159,7 +183,14 @@ struct FocusView: View {
                 .padding(.bottom, 54)
             }
             .frame(minHeight: 440, alignment: .top)
+            .background { pourLayer(base: shownHex ?? hex, now: tl.date) }
+            .onChange(of: "\(current?.id.uuidString ?? "")|\(hit)") { old, new in
+                // Only when this mode's time crosses its goal, not when switching to a mode that's already there.
+                if new.hasSuffix("|true") && old.hasSuffix("|false") && old.dropLast(6) == new.dropLast(5) { cheer(goal) }
+            }
         }
+        .coordinateSpace(.named("top"))
+        .sensoryFeedback(.success, trigger: cheers)
         .foregroundStyle(on)
         .contentShape(Rectangle())
         .simultaneousGesture(
@@ -171,9 +202,8 @@ struct FocusView: View {
     }
 
     private func header(totals: [UUID: TimeInterval], now: Date) -> some View {
-        let all = totals.values.reduce(0, +)
-        return HStack {
-            Text(now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + (all >= 60 ? " · \(fmt(all)) tracked" : ""))
+        HStack {
+            Text(now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                 .font(.subheadline)
                 .opacity(0.85)
             Spacer()
@@ -189,9 +219,20 @@ struct FocusView: View {
         }
     }
 
-    private func timerRow(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, on: Color) -> some View {
+    private func timerRow(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, rest: Bool, on: Color) -> some View {
         HStack(spacing: 8) {
-            if running {
+            if rest, running, let since = app.runningSince {
+                // Off has no clock to watch: just when it started.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("since").font(.subheadline)
+                    Text(since.formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: 40, weight: .semibold))
+                        .tracking(-1)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityElement(children: .combine)
+            } else if running {
                 Text(clockText(elapsed))
                     .font(.system(size: 46, weight: .semibold))
                     .monospacedDigit()
@@ -211,6 +252,7 @@ struct FocusView: View {
                 .accessibilityElement(children: .combine)
             }
             Spacer(minLength: 8)
+            if !rest {
             Menu {
                 ForEach([25, 45, 60, 90, 120], id: \.self) { m in
                     Button(m == 120 ? "2h" : "\(m)m") { Clock.blockMinutes = m; app.refresh(); Nudges.scheduleBlock(ctx) }
@@ -227,6 +269,7 @@ struct FocusView: View {
                 .background(on.opacity(0.15), in: Capsule())
             }
             .accessibilityLabel("Focus block length")
+            }
             Button { toggle() } label: {
                 Image(systemName: running ? "pause.fill" : "play")
                     .font(.system(size: 16, weight: .semibold))
@@ -250,7 +293,8 @@ struct FocusView: View {
         .opacity(0.78)
     }
 
-    private func progressBar(value: Double, on: Color) -> some View {
+    /// The bar; once today's goal is met it ends in a tick.
+    private func progressBar(value: Double, done: Bool, on: Color, behind: Color) -> some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(on.opacity(0.22))
@@ -258,7 +302,44 @@ struct FocusView: View {
             }
         }
         .frame(height: 6)
+        .overlay(alignment: .trailing) {
+            if done {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(behind)
+                    .frame(width: 20, height: 20)
+                    .background(on, in: Circle())
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel("Goal done")
+            }
+        }
         .animation(.easeOut(duration: 0.6), value: value)
+        .animation(.spring(response: 0.35, dampingFraction: 0.55), value: done)
+    }
+
+    /// The mode colour, sinking a little toward ink after the day ends.
+    private func flood(_ hex: String, _ now: Date = .now) -> Color {
+        Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: app.runningSince != nil))
+    }
+
+    /// The colour behind the top, with the next mode's colour pouring out of its dot.
+    private func pourLayer(base: String, now: Date) -> some View {
+        GeometryReader { g in
+            let f = g.frame(in: .named("top"))
+            ZStack {
+                flood(base, now)
+                if let p = pourHex {
+                    Circle().fill(flood(p, now))
+                        .frame(width: 1600, height: 1600)
+                        .scaleEffect(pourScale)
+                        .position(x: pourOrigin.x - f.minX, y: pourOrigin.y - f.minY)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .clipped()
+        }
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
     }
 
     private func dots(totals: [UUID: TimeInterval], on: Color) -> some View {
@@ -280,6 +361,10 @@ struct FocusView: View {
                                 .shadow(color: .black.opacity(active ? 0.18 : 0), radius: 6, y: 3)
                         }
                         .frame(width: 50, height: 50)
+                        .onGeometryChange(for: CGPoint.self) { g in
+                            let r = g.frame(in: .named("top"))
+                            return CGPoint(x: r.midX, y: r.midY)
+                        } action: { dotCenters[m.id] = $0 }
                         Text(m.name)
                             .font(.caption)
                             .fontWeight(active ? .bold : .regular)
@@ -316,7 +401,7 @@ struct FocusView: View {
         let today = Calendar.current.startOfDay(for: .now)
         let inView = tasks.filter { $0.modeID == m?.id && (projectFilter == nil || $0.projectID == projectFilter) && $0.isDue() && !$0.isHabit }
         let visible = inView.filter { !$0.done || ($0.doneAt ?? .distantPast) >= today }
-            .sorted { ($0.done ? 1 : 0, $0.createdAt) < ($1.done ? 1 : 0, $1.createdAt) }
+            .sorted { ($0.done ? 2 : $0.isFocus() ? 0 : 1, $0.createdAt) < ($1.done ? 2 : $1.isFocus() ? 0 : 1, $1.createdAt) }
         let cleared = inView.filter { $0.done && ($0.doneAt ?? .distantPast) >= today }.count
         let open = inView.filter { !$0.done }.count
         let goal = modeProjects.first { $0.id == projectFilter }?.goal ?? ""
@@ -331,6 +416,7 @@ struct FocusView: View {
             .accessibilityLabel("Open time and history")
 
             RecapBanner { showTime = true }
+            WrapLink { showWrap = true }
 
             SuggestionCards()
 
@@ -473,6 +559,41 @@ struct FocusView: View {
         addFocused = true
     }
 
+    /// The new mode's colour pours out of its dot; without a dot to pour from (or with Reduce Motion) it fades.
+    private func pour(from old: String, to new: String) {
+        guard !reduceMotion, let id = current?.id, let o = dotCenters[id] else {
+            withAnimation(.easeInOut(duration: 0.4)) { shownHex = new; pourHex = nil }
+            return
+        }
+        shownHex = pourHex ?? old
+        pourHex = new
+        pourOrigin = o
+        pourScale = 0.02
+        withAnimation(.easeIn(duration: 0.5)) { pourScale = 1 } completion: {
+            guard pourHex == new else { return }
+            shownHex = new
+            pourHex = nil
+            pourScale = 0
+        }
+    }
+
+    /// Today's goal just landed: the blob swells and settles, the phone taps, a toast says so.
+    private func cheer(_ goal: TimeInterval) {
+        cheers += 1
+        pulse = true
+        app.show("\(current?.name ?? "Goal") done for today · \(fmt(goal))")
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            pulse = false
+        }
+    }
+
+    private func openWrapIfAsked() {
+        guard DayWrap.pending else { return }
+        DayWrap.pending = false
+        showWrap = true
+    }
+
     private func runAuto() {
         Store.resetRoutines(ctx)
         if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
@@ -508,7 +629,8 @@ struct TaskRow: View {
                     .onSubmit { try? ctx.save() }
                 if let sub = subline {
                     HStack(spacing: 4) {
-                        if task.repeats { Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)) }
+                        if task.isFocus() { Image(systemName: "sun.max.fill").font(.system(size: 10, weight: .semibold)) }
+                        else if task.repeats { Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)) }
                         Text(sub)
                     }
                     .font(.footnote)
@@ -551,6 +673,7 @@ struct TaskRow: View {
     /// "Every day · 3 of 4 steps", "from yesterday", "open 4 days", or nothing.
     private var subline: String? {
         var parts: [String] = []
+        if task.isFocus() { parts.append("Today") }
         if task.repeats { parts.append(Weekday.label(task.repeatSet)) }
         let p = task.progress()
         if p.1 > 0 { parts.append(task.done ? "\(p.1) steps" : "\(p.0) of \(p.1) steps") }

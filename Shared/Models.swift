@@ -97,6 +97,8 @@ final class TaskItem {
     var isHabit: Bool = false
     /// Times a day for a counted habit (8 glasses). 0 or 1 means a single tick.
     var target: Int = 0
+    /// The day it's planned for ("2026-12-22"), set by the day wrap's Tomorrow or Grok's morning plan.
+    var focusDay: String = ""
 
     init(modeID: UUID, projectID: UUID?, title: String, createdAt: Date = .now) {
         self.modeID = modeID

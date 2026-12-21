@@ -178,6 +178,9 @@ extension TaskItem {
     }
 
     /// Whole days since a one-off task was added and still open: 1 is "from yesterday".
+    /// Planned for this day (by the day wrap or Grok's morning plan), and still open.
+    func isFocus(on date: Date = .now) -> Bool { !done && !focusDay.isEmpty && focusDay == Self.dayKey(date) }
+
     func daysOpen(now: Date = .now) -> Int {
         guard !done, !repeats else { return 0 }
         let cal = Calendar.current

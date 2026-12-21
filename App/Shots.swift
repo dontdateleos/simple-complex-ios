@@ -16,6 +16,8 @@ enum Shots {
     }
 
     static var screen: String? { arg("-shots") }
+    /// `-shotEvening 1`: pretend the day has ended (calmer colour, the wrap link).
+    static var evening: Bool { arg("-shotEvening") == "1" }
 
     static func seed(_ ctx: ModelContext) {
         try? ctx.delete(model: TaskItem.self)
@@ -46,6 +48,9 @@ enum Shots {
         }
         task(build, "Write the pricing page", site, daysAgo: 1)
         task(build, "Pick three photos for the header", site)
+        let picked = TaskItem(modeID: build.id, projectID: nil, title: "Send the invoice to Rooms", createdAt: now.addingTimeInterval(-86400))
+        picked.focusDay = TaskItem.dayKey(now)
+        ctx.insert(picked)
         task(build, "Draft issue 12", letter)
         task(build, "Fix the sign-up form", site, done: true)
         task(build, "Reply to Sam about hosting", done: true)
@@ -114,11 +119,16 @@ enum Shots {
         }
         try? ctx.save()
 
-        // One waiting Grok suggestion, so the card shows on the task sheet.
+        let planIDs = ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? [])
+            .filter { $0.modeID == build.id && !$0.done && !$0.repeats }.prefix(3).map { $0.id.uuidString }
+        // Waiting Grok suggestions, so the cards show on the task sheet.
         GrokLink.shared.suggestions = [
             Suggestion(id: "shot-1", type: "add_tasks",
                        payload: .init(mode: "Build", project: "Website", tasks: ["Write the FAQ", "Compress the hero image"]),
                        note: "Both are small, and the site goes live Friday.", from_label: "Grok", created_at: nil),
+            Suggestion(id: "shot-2", type: "plan_day",
+                       payload: .init(mode: "Build", task_ids: Array(planIDs)),
+                       note: "Your calendar is clear until 2pm, and Build is behind this week.", from_label: "Grok", created_at: nil),
         ]
 
         let wanted = (arg("-shotMode") ?? "Build").lowercased()

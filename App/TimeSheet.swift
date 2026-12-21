@@ -436,19 +436,19 @@ struct RecapBanner: View {
         if weekday == 1 || weekday == 2 {
             let r = Recap.make(ctx, modes: modes)
             if r.on >= 60 {
+                // A quiet line, not a card: the tasks are what the sheet is for.
                 Button(action: open) {
                     HStack {
-                        let suffix = r.top.flatMap { id in modes.first { $0.id == id }?.name }.map { " · mostly \($0)" } ?? ""
-                        Text("Your week: \(Text(fmt(r.on)).bold()) on\(suffix)")
-                        Spacer()
-                        Text("Recap →")
+                        let suffix = r.top.flatMap { id in modes.first { $0.id == id }?.name }.map { ", mostly \($0)" } ?? ""
+                        Text("Your week: \(fmt(r.on)) on\(suffix)").foregroundStyle(Color.mute).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text("Recap →").fontWeight(.semibold).foregroundStyle(Color.ink)
                     }
-                    .font(.subheadline)
-                    .padding(.horizontal, 16).frame(minHeight: 50)
-                    .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+                    .font(.footnote)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.bottom, 8)
             }
         }
     }

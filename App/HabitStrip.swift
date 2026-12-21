@@ -38,6 +38,13 @@ struct HabitStrip: View {
                     }
                     .scrollIndicators(.hidden)
                     .scrollClipDisabled()
+                    // Fade the right edge so a cut-off pill reads as "more this way".
+                    .overlay(alignment: .trailing) {
+                        LinearGradient(colors: [Color.paper.opacity(0), Color.paper], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 44)
+                            .padding(.trailing, -22)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .padding(.top, 6)
