@@ -27,8 +27,10 @@ struct Suggestion: Decodable, Identifiable, Hashable {
     struct Payload: Decodable, Hashable {
         var mode: String?
         var project: String?
-        var tasks: [String]?
+        var tasks: [NewTask]?
         var task_id: String?
+        /// add_tasks only: the task these replace (a split). It is removed when they're added.
+        var replaces: String?
         var minutes: Int?
         var times: [Time]?
         var name: String?
@@ -40,6 +42,50 @@ struct Suggestion: Decodable, Identifiable, Hashable {
 
     struct NewProject: Decodable, Hashable { let name: String; let goal: String? }
 
+    /// A task to add: a plain string, or {"title","steps","note","repeat"}.
+    struct NewTask: Decodable, Hashable, ExpressibleByStringLiteral {
+        var title: String
+
+        init(stringLiteral value: String) { title = value }
+        var steps: [NewStep] = []
+        var note: String?
+        var repeatDays: [String] = []
+
+        enum Keys: String, CodingKey { case title, steps, note, `repeat` }
+
+        init(from decoder: Decoder) throws {
+            if let s = try? decoder.singleValueContainer().decode(String.self) { title = s; return }
+            let c = try decoder.container(keyedBy: Keys.self)
+            title = try c.decode(String.self, forKey: .title)
+            steps = (try? c.decode([NewStep].self, forKey: .steps)) ?? []
+            note = try? c.decode(String.self, forKey: .note)
+            if let one = try? c.decode(String.self, forKey: .repeat) { repeatDays = [one] }
+            else { repeatDays = (try? c.decode([String].self, forKey: .repeat)) ?? [] }
+        }
+
+        /// "Morning skincare — 4 steps · Every day"
+        var summary: String {
+            var extra: [String] = []
+            if !steps.isEmpty { extra.append(steps.count == 1 ? "1 step" : "\(steps.count) steps") }
+            let days = Weekday.parse(repeatDays)
+            if !days.isEmpty { extra.append(Weekday.label(days)) }
+            return title + (extra.isEmpty ? "" : " — " + extra.joined(separator: " · "))
+        }
+    }
+
+    /// A step: a plain string, or {"title","days":["mon","wed","fri"]}.
+    struct NewStep: Decodable, Hashable {
+        var title: String
+        var days: [String] = []
+        enum Keys: String, CodingKey { case title, days }
+        init(from decoder: Decoder) throws {
+            if let s = try? decoder.singleValueContainer().decode(String.self) { title = s; return }
+            let c = try decoder.container(keyedBy: Keys.self)
+            title = try c.decode(String.self, forKey: .title)
+            days = (try? c.decode([String].self, forKey: .days)) ?? []
+        }
+    }
+
     /// A valid "#RRGGBB" colour from the payload, for the card's swatch.
     var color: String? {
         guard let c = payload.color, c.range(of: #"^#[0-9A-Fa-f]{6}$"#, options: .regularExpression) != nil else { return nil }
@@ -47,15 +93,17 @@ struct Suggestion: Decodable, Identifiable, Hashable {
     }
 
     /// Suggestions that remove something get a warning-coloured button.
-    var isDestructive: Bool { type == "remove_mode" }
+    var isDestructive: Bool { type == "remove_mode" || type == "drop_task" }
 
     /// The yes button's word.
     var actionLabel: String {
         switch type {
+        case "add_tasks" where payload.replaces != nil: "Split"
         case "add_tasks", "add_mode", "add_project": "Add"
         case "start_mode": "Start"
         case "remove_mode": "Delete"
         case "move_task": "Move"
+        case "drop_task": "Drop"
         default: "Apply"
         }
     }
@@ -145,10 +193,15 @@ final class GrokLink {
         case "add_tasks":
             let n = p.tasks?.count ?? 0
             let into = p.project.map { "\(mode) › \($0)" } ?? mode
-            return n == 1 ? "Add “\(p.tasks![0])” to \(into)" : "Add \(n) tasks to \(into)"
+            if let old = task(p.replaces, ctx) { return "Split “\(old.title)” into \(n) task\(n == 1 ? "" : "s")" }
+            return n == 1 ? "Add “\(p.tasks![0].title)” to \(into)" : "Add \(n) tasks to \(into)"
         case "move_task":
             let title = task(p.task_id, ctx)?.title ?? "a task"
             return "Move “\(title)” to \(mode)"
+        case "drop_task":
+            guard let t = task(p.task_id, ctx) else { return "Drop a task that's already gone" }
+            let d = t.daysOpen()
+            return "Drop “\(t.title)”" + (d >= 2 ? ", open \(d) days" : "")
         case "daily_target":
             let m = p.minutes ?? 0
             return m == 0 ? "Clear \(mode)'s daily target" : "Set \(mode)'s daily target to \(fmt(TimeInterval(m * 60)))"
@@ -188,7 +241,7 @@ final class GrokLink {
     func lines(_ s: Suggestion) -> [String] {
         let p = s.payload
         switch s.type {
-        case "add_tasks": return p.tasks ?? []
+        case "add_tasks": return (p.tasks ?? []).map(\.summary)
         case "add_mode":
             var l = (p.projects ?? []).map { $0.name + ($0.goal.map { " — " + $0 } ?? "") }
             if let t = p.daily_target_minutes, t > 0 { l.insert("Daily target \(fmt(TimeInterval(t * 60)))", at: 0) }
@@ -219,13 +272,31 @@ final class GrokLink {
         case "add_tasks":
             guard let m = named ?? Store.mode(Clock.activeModeID, ctx) ?? modes.first else { throw gone }
             let proj = project(p.project, in: m, ctx)
-            let lines = (p.tasks ?? []).map(CaptureParser.clean).filter { !$0.isEmpty }
-            let now = Date.now
-            for (i, line) in lines.enumerated() {
-                ctx.insert(TaskItem(modeID: m.id, projectID: proj?.id, title: line, createdAt: now.addingTimeInterval(Double(i) / 1000)))
+            let items = (p.tasks ?? []).filter { !CaptureParser.clean($0.title).isEmpty }
+            let old = task(p.replaces, ctx)
+            // A split keeps the old task's place in the list.
+            let now = old?.createdAt ?? Date.now
+            for (i, item) in items.enumerated() {
+                let t = TaskItem(modeID: old?.modeID ?? m.id, projectID: old.map { $0.projectID } ?? proj?.id,
+                                 title: CaptureParser.clean(item.title), createdAt: now.addingTimeInterval(Double(i) / 1000))
+                t.steps = item.steps.compactMap { st in
+                    let title = st.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return title.isEmpty ? nil : TaskStep(title: String(title.prefix(80)), days: Weekday.parse(st.days).sorted())
+                }
+                t.note = String((item.note ?? "").prefix(1000))
+                t.repeatSet = Weekday.parse(item.repeatDays)
+                t.origin = s.sender
+                ctx.insert(t)
             }
+            if let old { ctx.delete(old) }
             try? ctx.save()
-            return lines.count == 1 ? "Added to \(m.name)" : "Added \(lines.count) tasks to \(m.name)"
+            if old != nil { return "Split into \(items.count) tasks" }
+            return items.count == 1 ? "Added to \(m.name)" : "Added \(items.count) tasks to \(m.name)"
+        case "drop_task":
+            guard let t = task(p.task_id, ctx) else { throw gone }
+            ctx.delete(t)
+            try? ctx.save()
+            return "Dropped"
         case "move_task":
             guard let m = named, let t = task(p.task_id, ctx) else { throw gone }
             t.modeID = m.id
@@ -382,7 +453,21 @@ final class GrokLink {
                 "daily_target_minutes": m.targetMinutes,
                 "auto_switch": m.rules.map { ["time": String(format: "%02d:%02d", $0.hour, $0.minute), "days": $0.days.rawValue] },
                 "projects": projects.filter { $0.modeID == m.id }.map { ["name": $0.name, "goal": $0.goal] },
-                "open_tasks": mine.filter { !$0.done }.map { ["id": $0.id.uuidString, "title": $0.title, "project": projName($0.projectID), "added": iso.string(from: $0.createdAt)] },
+                "open_tasks": mine.filter { !$0.done && !$0.repeats }.map { t -> [String: Any] in
+                    var d: [String: Any] = ["id": t.id.uuidString, "title": t.title, "project": projName(t.projectID),
+                                            "added": iso.string(from: t.createdAt), "open_days": t.daysOpen(now: now)]
+                    if !t.steps.isEmpty { d["steps"] = t.steps.map { ["title": $0.title, "done": t.isTicked($0)] } }
+                    if !t.note.isEmpty { d["note"] = t.note }
+                    return d
+                },
+                "routines": mine.filter(\.repeats).map { t -> [String: Any] in
+                    let last7 = (0..<7).compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
+                    return ["id": t.id.uuidString, "title": t.title, "project": projName(t.projectID),
+                            "repeat": Weekday.label(t.repeatSet), "done_today": t.done, "note": t.note,
+                            "steps": t.steps.map { ["title": $0.title, "days": $0.days.map { Weekday.short[$0 - 1] }] },
+                            "done_last_7_days": last7.filter { t.wasDone(on: $0) }.count,
+                            "due_last_7_days": last7.filter { t.isDue(on: $0) && $0 >= cal.startOfDay(for: t.createdAt) }.count]
+                },
                 "done_last_7_days": mine.filter { $0.done && ($0.doneAt ?? .distantPast) > now.addingTimeInterval(-7 * 86400) }
                     .map { ["title": $0.title, "project": projName($0.projectID), "done": iso.string(from: $0.doneAt ?? now)] },
                 "minutes_today": mins(todayTotals[m.id] ?? 0),
@@ -393,7 +478,7 @@ final class GrokLink {
         return [
             "app": "simple complex",
             "color_swatches": Palette.swatches,
-            "schema_version": 1,
+            "schema_version": 2,
             "generated_at": iso.string(from: now),
             "timezone": TimeZone.current.identifier,
             "clock": [
@@ -438,17 +523,24 @@ final class GrokLink {
         Body: {"p_token":"\(key)","p_type":"<type>","p_payload":{...},"p_note":"one plain sentence on why"}
         Types:
         - add_tasks: {"mode":"Build","project":"Print Run","tasks":["Draft the launch post","Fix the share sheet"]}  (project is optional; use names exactly as I have them)
+          A task can also be an object with steps, a note and a repeat, for routines:
+          {"mode":"Off","tasks":[{"title":"Evening skincare","repeat":"everyDay","steps":["Cleanser",{"title":"Retinol","days":["mon","wed","fri"]},"Moisturiser"],"note":"Pea-sized retinol."}]}
+          repeat: everyDay, weekdays, weekends, or a list of days like ["mon","thu"]. Leave it out for a one-off task.
+          To split a big task, add the smaller ones with "replaces":"<task id>"; the old one goes when I tap Split.
+        - drop_task: {"task_id":"<id from sc_read>"}  (removes a task I'm clearly not going to do)
         - move_task: {"task_id":"<id from sc_read>","mode":"Admin","project":null}
         - daily_target: {"mode":"Build","minutes":180}  (0 clears it)
         - auto_switch: {"mode":"Work","times":[{"time":"09:00","days":"weekdays"}]}  (days: weekdays, everyDay or weekends; this replaces that mode's times; an empty list stops it)
-        - add_mode: {"name":"Study","color":"#2F7FBF","daily_target_minutes":60,"projects":[{"name":"Thesis","goal":"Draft by March"}]}  (color, target and projects optional)
-        - edit_mode: {"mode":"Admin","name":"Life admin","color":"#E0B43A"}  (rename, recolour or both)
+        - add_mode: {"name":"Study","color":"#9CC3E6","daily_target_minutes":60,"projects":[{"name":"Thesis","goal":"Draft by March"}]}  (color, target and projects optional)
+        - edit_mode: {"mode":"Admin","name":"Life admin","color":"#DDAA3A"}  (rename, recolour or both)
         - remove_mode: {"mode":"Off"}  (deletes the mode with its tasks and projects; past time stays in my history; only suggest this if I ask)
         - start_mode: {"mode":"Build"}  (switches to that mode and starts the clock when I tap Add)
         - add_project: {"mode":"Build","name":"Rooms","goal":"Beta by February"}  (goal optional)
         - edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}  (name and goal optional)
         For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
+        Tasks with `open_days` of 3 or more are stuck: offer to split them into smaller steps or drop them, one suggestion each, never both for the same task.
+        `routines` shows how my repeating tasks are going (done vs due over the last 7 days). Mention a slipping routine rather than adding another.
 
         ## See what I did with your suggestions
         POST \(base)/sc_suggestions

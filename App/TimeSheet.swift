@@ -117,8 +117,9 @@ struct TimeSheet: View {
             Text(recap.top.map { "Most of your on-time went to \(name($0)): \(fmt(recap.topTime)) across 7 days." } ?? "Your week fills in as you switch modes.")
                 .foregroundStyle(Color.mute).padding(.top, 4)
 
-            if recap.on + recap.off >= 60 {
-                WeekDots(modes: modes, days: days, totals: tots, recap: recap)
+            let routines = tasks.filter(\.repeats).sorted { $0.createdAt < $1.createdAt }
+            if recap.on + recap.off >= 60 || !routines.isEmpty {
+                WeekDots(modes: modes, days: days, totals: tots, recap: recap, routines: routines)
                     .padding(.top, 14)
                 Text(([recap.top.map { "Most time: \(name($0)) \(fmt(recap.topTime))" },
                        "\(recap.cleared) task\(recap.cleared == 1 ? "" : "s") cleared",

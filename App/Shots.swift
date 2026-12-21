@@ -4,7 +4,7 @@ import SwiftData
 
 /// Screenshot mode, Debug builds only. Launching with `-shots <screen>` replaces the data with a
 /// made-up day and opens one screen, so `.github/workflows/shots.yml` can photograph the app on a
-/// simulator. Screens: focus, time, capture, modes. Options: `-shotMode <mode name>` picks the mode
+/// simulator. Screens: focus, time, capture, modes, detail (opens the Evening skincare routine). Options: `-shotMode <mode name>` picks the mode
 /// on show, `-shotRunning <minutes>` leaves the clock running for that long.
 @MainActor
 enum Shots {
@@ -36,13 +36,14 @@ enum Shots {
 
         let now = Date.now
         var n = 0
-        func task(_ m: Mode, _ title: String, _ p: Project? = nil, done: Bool = false) {
+        func task(_ m: Mode, _ title: String, _ p: Project? = nil, done: Bool = false, daysAgo: Int = 0) {
             n += 1
-            let t = TaskItem(modeID: m.id, projectID: p?.id, title: title, createdAt: now.addingTimeInterval(TimeInterval(n * 60 - 7200)))
+            let t = TaskItem(modeID: m.id, projectID: p?.id, title: title,
+                             createdAt: now.addingTimeInterval(TimeInterval(n * 60 - 7200 - daysAgo * 86400)))
             if done { t.done = true; t.doneAt = now.addingTimeInterval(-600) }
             ctx.insert(t)
         }
-        task(build, "Write the pricing page", site)
+        task(build, "Write the pricing page", site, daysAgo: 1)
         task(build, "Pick three photos for the header", site)
         task(build, "Draft issue 12", letter)
         task(build, "Fix the sign-up form", site, done: true)
@@ -51,9 +52,34 @@ enum Shots {
         task(work, "Book a room for Thursday")
         task(work, "Read the new brief")
         task(work, "Send notes from Monday", done: true)
-        task(admin, "Renew the car registration")
+        task(admin, "Renew the car registration", daysAgo: 4)
         task(admin, "Book the dentist")
         task(admin, "Pay the power bill", done: true)
+
+        // Two routines in Off, with a week of history.
+        let cal0 = Calendar.current
+        func routine(_ title: String, _ steps: [TaskStep], note: String = "", missed: Set<Int>, tickedToday: Int) {
+            n += 1
+            let t = TaskItem(modeID: off.id, projectID: nil, title: title,
+                             createdAt: now.addingTimeInterval(TimeInterval(n * 60 - 20 * 86400)))
+            t.steps = steps
+            t.note = note
+            t.repeatSet = Set(1...7)
+            t.origin = title.hasPrefix("Evening") ? "Grok" : ""
+            for back in 1...8 where !missed.contains(back) {
+                t.setDone(true, on: cal0.date(byAdding: .day, value: -back, to: now)!)
+            }
+            t.done = false
+            t.doneAt = nil
+            for s in t.steps(on: now).prefix(tickedToday) { t.toggle(s, on: now) }
+            ctx.insert(t)
+        }
+        routine("Morning skincare", [TaskStep(title: "Cleanser"), TaskStep(title: "Vitamin C"), TaskStep(title: "Moisturiser"), TaskStep(title: "Sunscreen")],
+                missed: [3], tickedToday: 3)
+        routine("Evening skincare", [TaskStep(title: "Oil cleanser"), TaskStep(title: "Gentle cleanser"),
+                                     TaskStep(title: "Retinol", days: [2, 4, 6]), TaskStep(title: "Moisturiser"), TaskStep(title: "Lip balm")],
+                note: "Pea-sized retinol. Skip it if your skin feels irritated.", missed: [2, 5], tickedToday: 2)
+        task(off, "Call Mum")
 
         // Sessions: a made-up day, repeated with small changes over the last nine days.
         let cal = Calendar.current

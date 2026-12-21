@@ -7,6 +7,8 @@ struct WeekDots: View {
     let days: [Date]
     let totals: [[UUID: TimeInterval]]
     let recap: Recap
+    /// Repeating tasks, each with a row: a full dot on days it was done, a ring on days it was due.
+    var routines: [TaskItem] = []
     var forSharing = false
 
     static let cream = Color(hex: "#F3F1E9")
@@ -35,7 +37,7 @@ struct WeekDots: View {
                 ForEach(modes) { m in
                     GridRow {
                         Text(m.name).font(.caption).foregroundStyle(Self.label).lineLimit(1)
-                            .frame(width: 56, alignment: .leading)
+                            .frame(width: 72, alignment: .leading)
                         ForEach(Array(days.enumerated()), id: \.offset) { i, _ in
                             let t = totals[i][m.id] ?? 0
                             Circle()
@@ -43,6 +45,24 @@ struct WeekDots: View {
                                 .opacity(t >= 60 ? 1 : 0.25)
                                 .frame(width: size(t), height: size(t))
                                 .frame(maxWidth: .infinity, minHeight: 34)
+                        }
+                    }
+                }
+                if !routines.isEmpty {
+                    GridRow {
+                        Text("Routines").font(.caption2.weight(.semibold)).foregroundStyle(Self.label)
+                            .gridCellColumns(days.count + 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 10)
+                    }
+                    ForEach(routines) { r in
+                        GridRow {
+                            Text(r.title).font(.caption).foregroundStyle(Self.label).lineLimit(1)
+                                .frame(width: 72, alignment: .leading)
+                            ForEach(Array(days.enumerated()), id: \.offset) { _, d in
+                                routineDot(r, d)
+                                    .frame(maxWidth: .infinity, minHeight: 24)
+                            }
                         }
                     }
                 }
@@ -65,6 +85,17 @@ struct WeekDots: View {
         .background(Self.ink, in: RoundedRectangle(cornerRadius: 22))
     }
 
+    @ViewBuilder
+    private func routineDot(_ r: TaskItem, _ d: Date) -> some View {
+        if r.wasDone(on: d) {
+            Circle().fill(Self.cream).frame(width: 12, height: 12)
+        } else if r.isDue(on: d) && d >= Calendar.current.startOfDay(for: r.createdAt) {
+            Circle().stroke(Self.cream.opacity(0.45), lineWidth: 1.5).frame(width: 12, height: 12)
+        } else {
+            Circle().fill(Self.cream).opacity(0.18).frame(width: 3, height: 3)
+        }
+    }
+
     /// 4 pt for nothing, growing to 30 pt at four hours.
     private func size(_ t: TimeInterval) -> CGFloat {
         t < 60 ? 4 : 4 + CGFloat(min(t / 3600, 4)) * 6.5
@@ -79,13 +110,15 @@ struct WeekDots: View {
         modes.map { m in
             let total = totals.reduce(0) { $0 + ($1[m.id] ?? 0) }
             return "\(m.name) \(fmt(total))"
-        }.joined(separator: ", ") + " this week"
+        }.joined(separator: ", ") + " this week" + routines.map { r in
+            ". \(r.title) \(days.filter { r.wasDone(on: $0) }.count) of \(days.filter { r.isDue(on: $0) }.count) days"
+        }.joined()
     }
 
     @MainActor
     private var share: some View {
         let renderer = ImageRenderer(content:
-            WeekDots(modes: modes, days: days, totals: totals, recap: recap, forSharing: true)
+            WeekDots(modes: modes, days: days, totals: totals, recap: recap, routines: routines, forSharing: true)
                 .frame(width: 360)
                 .padding(16)
                 .background(Self.ink)

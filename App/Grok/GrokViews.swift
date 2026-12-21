@@ -144,7 +144,9 @@ struct SuggestionCards: View {
                 Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
             }
             let lines = link.lines(s)
-            if lines.count > (s.type == "add_tasks" ? 1 : 0) {
+            // One plain task is already in the title; show it again only if it has steps or repeats, or splits another.
+            let single = s.type == "add_tasks" && lines.count == 1 && s.payload.replaces == nil && lines[0] == s.payload.tasks?.first?.title
+            if !lines.isEmpty && !single {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(lines.prefix(8).enumerated()), id: \.offset) { _, l in
                         Text("· " + l).font(.subheadline).foregroundStyle(Color.ink)

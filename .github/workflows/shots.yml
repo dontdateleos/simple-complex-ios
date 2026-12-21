@@ -70,6 +70,7 @@ jobs:
           shot 5-modes   -shots modes -shotMode Build
           shot 6-off     -shots focus -shotMode Off
           shot 7-admin   -shots focus -shotMode Admin
+          shot 8-detail  -shots detail -shotMode Off
           ls -la shots
 
       - name: If the app is not running, say why

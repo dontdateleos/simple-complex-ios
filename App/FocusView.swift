@@ -72,6 +72,8 @@ struct FocusView: View {
             }
             #endif
             Store.seedIfNeeded(ctx)
+            Store.migratePalette(ctx)
+            Store.resetRoutines(ctx)
             runAuto()
             app.refresh()
             Task { await GrokLink.shared.refresh() }
@@ -277,7 +279,7 @@ struct FocusView: View {
         let m = current
         let modeProjects = projects.filter { $0.modeID == m?.id }
         let today = Calendar.current.startOfDay(for: .now)
-        let inView = tasks.filter { $0.modeID == m?.id && (projectFilter == nil || $0.projectID == projectFilter) }
+        let inView = tasks.filter { $0.modeID == m?.id && (projectFilter == nil || $0.projectID == projectFilter) && $0.isDue() }
         let visible = inView.filter { !$0.done || ($0.doneAt ?? .distantPast) >= today }
             .sorted { ($0.done ? 1 : 0, $0.createdAt) < ($1.done ? 1 : 0, $1.createdAt) }
         let cleared = inView.filter { $0.done && ($0.doneAt ?? .distantPast) >= today }.count
@@ -324,17 +326,17 @@ struct FocusView: View {
                     // Under All: tasks with no project first, then one small heading per project.
                     let ids = Set(modeProjects.map(\.id))
                     ForEach(visible.filter { $0.projectID.map { !ids.contains($0) } ?? true }) { t in
-                        TaskRow(task: t, tint: tint, onTint: onTint, tag: nil)
+                        TaskRow(task: t, tint: tint, onTint: onTint)
                     }
                     ForEach(modeProjects) { p in
                         let mine = visible.filter { $0.projectID == p.id }
                         if !mine.isEmpty {
                             projectHeading(p, done: mine.filter(\.done).count, of: mine.count)
-                            ForEach(mine) { t in TaskRow(task: t, tint: tint, onTint: onTint, tag: nil) }
+                            ForEach(mine) { t in TaskRow(task: t, tint: tint, onTint: onTint) }
                         }
                     }
                 } else {
-                    ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint, tag: nil) }
+                    ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint) }
                 }
                 if visible.isEmpty {
                     Text(m?.isRest == true ? "Nothing to do. That is the point." : "All clear.")
@@ -426,6 +428,7 @@ struct FocusView: View {
     }
 
     private func runAuto() {
+        Store.resetRoutines(ctx)
         if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
     }
 
@@ -438,52 +441,57 @@ struct FocusView: View {
     }
 }
 
-/// One task: tap the circle to tick it, tap the text to edit, long-press for more.
+/// One task: tap the circle to tick it, tap the text to edit, the chevron (or a long-press) to open it.
 struct TaskRow: View {
     @Bindable var task: TaskItem
     let tint: Color
     let onTint: Color
-    let tag: String?
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Mode.order) private var modes: [Mode]
+    @State private var showDetail = false
 
     var body: some View {
         HStack(spacing: 14) {
-            Button {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    task.done.toggle()
-                    task.doneAt = task.done ? .now : nil
-                    try? ctx.save()
-                }
-            } label: {
-                ZStack {
-                    Circle().fill(task.done ? tint : .clear)
-                    Circle().strokeBorder(task.done ? tint : Color.mute, lineWidth: 2)
-                    if task.done {
-                        Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(onTint)
+            TaskCircle(task: task, tint: tint, onTint: onTint)
+
+            VStack(alignment: .leading, spacing: 3) {
+                TextField("Task", text: $task.title, axis: .vertical)
+                    .strikethrough(task.done)
+                    .foregroundStyle(task.done ? Color.mute : Color.ink)
+                    .onSubmit { try? ctx.save() }
+                if let sub = subline {
+                    HStack(spacing: 4) {
+                        if task.repeats { Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)) }
+                        Text(sub)
                     }
+                    .font(.footnote)
+                    .foregroundStyle(Color.mute)
                 }
-                .frame(width: 26, height: 26)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(task.done ? "Mark not done" : "Mark done")
-            .sensoryFeedback(.success, trigger: task.done) { _, new in new }
 
-            TextField("Task", text: $task.title, axis: .vertical)
-                .strikethrough(task.done)
-                .foregroundStyle(task.done ? Color.mute : Color.ink)
-                .onSubmit { try? ctx.save() }
-
-            if let tag {
-                Text(tag).font(.caption).foregroundStyle(Color.mute)
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .overlay(Capsule().stroke(Color.line))
+            if task.hasDetail {
+                Button { showDetail = true } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.mute)
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(task.title)")
             }
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, task.hasDetail || subline != nil ? 10 : 14)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
         .contentShape(Rectangle())
+        .sheet(isPresented: $showDetail) { TaskDetailSheet(task: task) }
+        #if DEBUG
+        .onAppear { if Shots.screen == "detail" && task.title == "Evening skincare" { showDetail = true } }
+        #endif
         .contextMenu {
+            Button { showDetail = true } label: {
+                Label(task.hasDetail ? "Open" : "Add steps or a note", systemImage: "list.bullet")
+            }
             Menu("Move to") {
                 ForEach(modes.filter { $0.id != task.modeID }) { m in
                     Button(m.name) { task.modeID = m.id; task.projectID = nil; try? ctx.save() }
@@ -491,5 +499,20 @@ struct TaskRow: View {
             }
             Button(role: .destructive) { ctx.delete(task); try? ctx.save() } label: { Label("Delete", systemImage: "trash") }
         }
+    }
+
+    /// "Every day · 3 of 4 steps", "from yesterday", "open 4 days", or nothing.
+    private var subline: String? {
+        var parts: [String] = []
+        if task.repeats { parts.append(Weekday.label(task.repeatSet)) }
+        let p = task.progress()
+        if p.1 > 0 { parts.append(task.done ? "\(p.1) steps" : "\(p.0) of \(p.1) steps") }
+        switch task.daysOpen() {
+        case 0: break
+        case 1: parts.append("from yesterday")
+        case let d: parts.append("open \(d) days")
+        }
+        if parts.isEmpty && !task.note.isEmpty { parts.append("Note") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

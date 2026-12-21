@@ -26,8 +26,26 @@ extension UIColor {
 }
 
 enum Palette {
-    static let swatches = ["#4A4744", "#2626D1", "#E6987A", "#C5CDC5", "#1F8A70", "#D94F70",
-                           "#E0B43A", "#6B4FD8", "#2F7FBF", "#A0522D", "#111111", "#7FB7A4"]
+    /// The four the app starts with, then eight in the same dusty, paper-friendly tone.
+    static let swatches = ["#4A4744", "#2626D1", "#E6987A", "#C5CDC5", "#2E6B4F", "#D2667A",
+                           "#DDAA3A", "#B3A6E6", "#9CC3E6", "#B8532F", "#5A2D50", "#8E9A5B"]
+
+    /// Colours from the first palette that read too close to another (Purple, Blue, Black).
+    /// Modes on them move once to the nearest of the eight new colours.
+    static let retired: Set<String> = ["#6B4FD8", "#2F7FBF", "#111111"]
+
+    static func nearestNew(to hex: String) -> String {
+        func rgb(_ h: String) -> (Double, Double, Double) {
+            var s = h; if s.hasPrefix("#") { s.removeFirst() }
+            var v: UInt64 = 0; Scanner(string: s).scanHexInt64(&v)
+            return (Double((v >> 16) & 0xFF), Double((v >> 8) & 0xFF), Double(v & 0xFF))
+        }
+        let a = rgb(hex)
+        return swatches.dropFirst(4).min { x, y in
+            let p = rgb(x), q = rgb(y)
+            return pow(p.0 - a.0, 2) + pow(p.1 - a.1, 2) + pow(p.2 - a.2, 2) < pow(q.0 - a.0, 2) + pow(q.1 - a.1, 2) + pow(q.2 - a.2, 2)
+        } ?? swatches[0]
+    }
 
     static func isLight(_ hex: String) -> Bool {
         var s = hex; if s.hasPrefix("#") { s.removeFirst() }

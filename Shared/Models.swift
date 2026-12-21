@@ -83,6 +83,16 @@ final class TaskItem {
     var done: Bool = false
     var doneAt: Date?
     var createdAt: Date = Date()
+    /// A longer note, shown when the task is opened.
+    var note: String = ""
+    /// Steps inside the task, as JSON (see `TaskStep`).
+    var stepsJSON: String = "[]"
+    /// Weekdays it comes back on, as digits (1 = Sunday … 7 = Saturday). Empty means it happens once.
+    var repeatDays: String = ""
+    /// What was ticked, per day for a routine ("2026-12-21": [step ids, "done"]), or under "once".
+    var ticksJSON: String = "{}"
+    /// Who added it, when it wasn't you (e.g. "Grok").
+    var origin: String = ""
 
     init(modeID: UUID, projectID: UUID?, title: String, createdAt: Date = .now) {
         self.modeID = modeID

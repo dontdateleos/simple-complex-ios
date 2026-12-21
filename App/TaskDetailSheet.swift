@@ -1,0 +1,280 @@
+import SwiftUI
+import SwiftData
+
+/// A task opened: its steps, a note, and the days it comes back on.
+struct TaskDetailSheet: View {
+    @Bindable var task: TaskItem
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Mode.order) private var modes: [Mode]
+
+    @State private var newStep = ""
+    @State private var customDays = false
+    @FocusState private var stepFocused: Bool
+
+    private var mode: Mode? { modes.first { $0.id == task.modeID } }
+    private var tint: Color { Color(hex: mode?.colorHex ?? "#2626D1") }
+
+    var body: some View {
+        let p = task.progress()
+        let n = p.0, of = p.1
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Spacer()
+                    Button("Done") { save(); dismiss() }
+                        .font(.body)
+                        .padding(.horizontal, 16).frame(height: 40)
+                        .background(Color.card, in: Capsule())
+                        .buttonStyle(.plain)
+                }
+
+                HStack(alignment: .center, spacing: 14) {
+                    TaskCircle(task: task, tint: tint, onTint: Palette.on(mode?.colorHex ?? "#2626D1"), size: 30)
+                    TextField("Task", text: $task.title, axis: .vertical)
+                        .font(.system(size: 28, weight: .heavy))
+                        .tracking(-0.8)
+                }
+
+                chips
+
+                if customDays || (task.repeats && !preset(task.repeatSet)) {
+                    dayPicker(selection: Binding(get: { task.repeatSet }, set: { task.repeatSet = $0; save() }))
+                }
+
+                VStack(alignment: .leading, spacing: 0) {
+                    (Text("Steps").fontWeight(.bold) + Text(of > 0 ? " · \(n) of \(of)" : "").foregroundColor(Color.mute))
+                        .font(.footnote)
+                        .padding(.bottom, 4)
+                    ForEach(task.steps) { step in stepRow(step) }
+                    HStack(spacing: 14) {
+                        Image(systemName: "plus").foregroundStyle(Color.mute).frame(width: 24)
+                        TextField("Add a step", text: $newStep)
+                            .focused($stepFocused)
+                            .submitLabel(.next)
+                            .onSubmit(addStep)
+                    }
+                    .padding(.vertical, 12)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Note").font(.footnote.weight(.bold))
+                    TextField("Anything to remember", text: $task.note, axis: .vertical)
+                        .lineLimit(2...8)
+                        .padding(12)
+                        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                }
+
+                if !task.origin.isEmpty {
+                    Label("Added by \(task.origin) · \(task.createdAt.formatted(.dateTime.month(.abbreviated).day()))", systemImage: "sparkle")
+                        .font(.footnote)
+                        .foregroundStyle(Color.mute)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+            .padding(.bottom, 40)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .foregroundStyle(Color.ink)
+        .background(Color.paper)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .onDisappear(perform: save)
+    }
+
+    // MARK: Chips: repeat and mode
+
+    private var chips: some View {
+        HStack(spacing: 8) {
+            Menu {
+                Button("Once") { task.repeatSet = []; customDays = false; save() }
+                Button("Every day") { task.repeatSet = Set(1...7); customDays = false; save() }
+                Button("Weekdays") { task.repeatSet = [2, 3, 4, 5, 6]; customDays = false; save() }
+                Button("Weekends") { task.repeatSet = [1, 7]; customDays = false; save() }
+                Button("Choose days…") { customDays = true; if !task.repeats { task.repeatSet = [Weekday.of(.now)]; save() } }
+            } label: {
+                chip(task.repeats ? Weekday.label(task.repeatSet) : "Once", systemImage: "arrow.clockwise")
+            }
+            Menu {
+                ForEach(modes) { m in
+                    Button(m.name) { task.modeID = m.id; task.projectID = nil; save() }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(tint).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color.mute.opacity(0.5), lineWidth: 1))
+                    Text(mode?.name ?? "Mode")
+                }
+                .modifier(ChipStyle())
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private func chip(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage).modifier(ChipStyle())
+    }
+
+    private func preset(_ s: Set<Int>) -> Bool { s.count == 7 || s == [2, 3, 4, 5, 6] || s == [1, 7] }
+
+    private func dayPicker(selection: Binding<Set<Int>>) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Weekday.order, id: \.self) { d in
+                let on = selection.wrappedValue.contains(d)
+                Button {
+                    var s = selection.wrappedValue
+                    if on { s.remove(d) } else { s.insert(d) }
+                    selection.wrappedValue = s
+                } label: {
+                    Text(String(Weekday.short[d - 1].prefix(2)))
+                        .font(.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .foregroundStyle(on ? Color.paper : Color.ink)
+                        .background(on ? Color.ink : Color.clear, in: Capsule())
+                        .overlay(Capsule().stroke(on ? Color.clear : Color.line))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Weekday.short[d - 1] + (on ? ", on" : ", off"))
+            }
+        }
+    }
+
+    // MARK: Steps
+
+    private func stepRow(_ step: TaskStep) -> some View {
+        let today = step.days.isEmpty || step.days.contains(Weekday.of(.now))
+        let ticked = task.isTicked(step)
+        return HStack(spacing: 14) {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) { task.toggle(step); save() }
+            } label: {
+                ZStack {
+                    Circle().fill(ticked ? Color.ink : .clear)
+                    Circle().strokeBorder(ticked ? Color.ink : Color.mute, lineWidth: 2)
+                    if ticked { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.paper) }
+                }
+                .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .disabled(!today)
+            .accessibilityLabel(ticked ? "Untick \(step.title)" : "Tick \(step.title)")
+            .sensoryFeedback(.selection, trigger: ticked)
+
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("Step", text: stepTitle(step))
+                    .strikethrough(ticked)
+                    .foregroundStyle(ticked || !today ? Color.mute : Color.ink)
+                if !step.days.isEmpty {
+                    Text(Weekday.label(Set(step.days)) + (today ? " · today" : " · not today"))
+                        .font(.caption)
+                        .foregroundStyle(Color.mute)
+                }
+            }
+            Spacer(minLength: 0)
+            Menu {
+                Button("Every time") { setDays(step, []) }
+                Divider()
+                ForEach(Weekday.order, id: \.self) { d in
+                    Button {
+                        var s = Set(step.days)
+                        if s.contains(d) { s.remove(d) } else { s.insert(d) }
+                        setDays(step, s.count == 7 ? [] : s.sorted())
+                    } label: {
+                        if step.days.contains(d) { Label(Weekday.short[d - 1], systemImage: "checkmark") } else { Text(Weekday.short[d - 1]) }
+                    }
+                }
+                Divider()
+                Button(role: .destructive) { removeStep(step) } label: { Label("Delete step", systemImage: "trash") }
+            } label: {
+                Image(systemName: "calendar")
+                    .font(.footnote)
+                    .foregroundStyle(Color.mute)
+                    .frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Days for \(step.title)")
+        }
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+    }
+
+    private func stepTitle(_ step: TaskStep) -> Binding<String> {
+        Binding(get: { step.title }, set: { v in
+            var s = task.steps
+            if let i = s.firstIndex(where: { $0.id == step.id }) { s[i].title = v; task.steps = s }
+        })
+    }
+
+    private func setDays(_ step: TaskStep, _ days: [Int]) {
+        var s = task.steps
+        if let i = s.firstIndex(where: { $0.id == step.id }) { s[i].days = days; task.steps = s; save() }
+    }
+
+    private func removeStep(_ step: TaskStep) {
+        task.steps = task.steps.filter { $0.id != step.id }
+        save()
+    }
+
+    private func addStep() {
+        let t = newStep.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        task.steps = task.steps + [TaskStep(title: t)]
+        // A finished task with a new step isn't finished any more.
+        if task.done { task.setDone(false, steps: false) }
+        newStep = ""
+        stepFocused = true
+        save()
+    }
+
+    private func save() { try? ctx.save() }
+}
+
+struct ChipStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .foregroundStyle(Color.ink)
+            .overlay(Capsule().stroke(Color.line))
+    }
+}
+
+/// A task's tick circle. With steps it fills as a ring until every step is done.
+struct TaskCircle: View {
+    @Bindable var task: TaskItem
+    let tint: Color
+    let onTint: Color
+    var size: CGFloat = 26
+    @Environment(\.modelContext) private var ctx
+
+    var body: some View {
+        let p = task.progress()
+        let n = p.0, of = p.1
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) {
+                task.setDone(!task.done)
+                try? ctx.save()
+            }
+        } label: {
+            ZStack {
+                Circle().fill(task.done ? tint : .clear)
+                Circle().strokeBorder(task.done ? tint : Color.mute, lineWidth: 2)
+                if !task.done && of > 0 && n > 0 {
+                    Circle()
+                        .trim(from: 0, to: Double(n) / Double(of))
+                        .stroke(Color.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(1)
+                }
+                if task.done {
+                    Image(systemName: "checkmark").font(.system(size: size * 0.46, weight: .bold)).foregroundStyle(onTint)
+                }
+            }
+            .frame(width: size, height: size)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(task.done ? "Mark not done" : "Mark done")
+        .accessibilityValue(of > 0 ? "\(n) of \(of) steps" : "")
+        .sensoryFeedback(.success, trigger: task.done) { _, new in new }
+    }
+}

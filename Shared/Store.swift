@@ -33,6 +33,18 @@ enum Store {
         Clock.activeModeID = build.id
     }
 
+    /// One-time move of modes off the retired colours.
+    @MainActor
+    static func migratePalette(_ ctx: ModelContext) {
+        guard !defaults.bool(forKey: "palette.v2") else { return }
+        for m in modes(ctx) where Palette.retired.contains(m.colorHex.uppercased()) {
+            m.colorHex = Palette.nearestNew(to: m.colorHex)
+        }
+        try? ctx.save()
+        defaults.set(true, forKey: "palette.v2")
+        Clock.changed(ctx)
+    }
+
     @MainActor
     static func modes(_ ctx: ModelContext) -> [Mode] {
         (try? ctx.fetch(FetchDescriptor<Mode>(sortBy: [SortDescriptor(\.order)]))) ?? []
