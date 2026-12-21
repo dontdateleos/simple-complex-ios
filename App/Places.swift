@@ -28,7 +28,7 @@ struct Place: Codable, Hashable, Identifiable {
 
     var center: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
 
-    func applies(at date: Date = .now) -> Bool {
+    @MainActor func applies(at date: Date = .now) -> Bool {
         switch when {
         case .always: return true
         case .evening: return DayWrap.isEvening(date)
