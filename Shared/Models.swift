@@ -99,6 +99,8 @@ final class TaskItem {
     var target: Int = 0
     /// The day it's planned for ("2026-12-22"), set by the day wrap's Tomorrow or Grok's morning plan.
     var focusDay: String = ""
+    /// When it was let go from the day wrap. It's hidden (done, with no done date) and kept 30 days in case.
+    var letGoAt: Date?
 
     init(modeID: UUID, projectID: UUID?, title: String, createdAt: Date = .now) {
         self.modeID = modeID

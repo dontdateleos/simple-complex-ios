@@ -41,6 +41,30 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         var projects: [NewProject]?
         /// plan_day: up to three open tasks to do first today.
         var task_ids: [String]?
+        /// week_review: the Sunday review's words, and one change to try.
+        var headline: String?
+        var slipped: String?
+        var change_text: String?
+        var change: Change?
+    }
+
+    /// week_review's change: another suggestion inside it. Kept in an array, as a struct can't hold itself.
+    struct Change: Decodable, Hashable {
+        let type: String
+        private let boxed: [Payload]
+        var payload: Payload { boxed[0] }
+        enum Keys: String, CodingKey { case type, payload }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            type = try c.decode(String.self, forKey: .type)
+            boxed = [try c.decode(Payload.self, forKey: .payload)]
+        }
+    }
+
+    /// The review's change as a suggestion of its own, so it describes and applies like any other.
+    var inner: Suggestion? {
+        guard type == "week_review", let c = payload.change, c.type != "week_review" else { return nil }
+        return Suggestion(id: id, type: c.type, payload: c.payload, note: nil, from_label: from_label, created_at: created_at)
     }
 
     struct NewProject: Decodable, Hashable { let name: String; let goal: String? }
@@ -113,6 +137,7 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         case "remove_mode": "Delete"
         case "move_task": "Move"
         case "drop_task": "Drop"
+        case "week_review": payload.change == nil ? "Thanks" : "Try it"
         default: "Apply"
         }
     }
@@ -238,6 +263,8 @@ final class GrokLink {
             return "Start the day in \(mode)" + (n == 0 ? "" : n == 1 ? " with 1 task" : " with \(n) tasks")
         case "add_project":
             return "New project in \(mode): \(p.name ?? "untitled")"
+        case "week_review":
+            return p.headline ?? "Your week"
         case "edit_project":
             let proj = p.project ?? "a project"
             if let n = p.name, n.caseInsensitiveCompare(proj) != .orderedSame {
@@ -287,6 +314,9 @@ final class GrokLink {
             modes.contains { $0.id != except && $0.name.caseInsensitiveCompare(name) == .orderedSame }
         }
         switch s.type {
+        case "week_review":
+            guard let inner = s.inner else { return "Review read" }
+            return try apply(inner, ctx)
         case "add_tasks":
             guard let m = named ?? Store.mode(Clock.activeModeID, ctx) ?? modes.first else { throw gone }
             let proj = project(p.project, in: m, ctx)
@@ -595,6 +625,7 @@ final class GrokLink {
         - plan_day: {"mode":"Build","task_ids":["<id>","<id>","<id>"]}  (my morning plan: the mode to start in and up to three open tasks to do first; one tap starts the clock and puts those tasks at the top marked Today)
         - add_project: {"mode":"Build","name":"Rooms","goal":"Beta by February"}  (goal optional)
         - edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}  (name and goal optional)
+        - week_review: {"headline":"Build got 14h, mostly mornings","slipped":"Admin slipped Wed–Fri; the invoice is 9 days old.","change_text":"Start Admin at 9 on weekdays","change":{"type":"auto_switch","payload":{"mode":"Admin","times":[{"time":"09:00","days":"weekdays"}]}}}  (the Sunday review; the app draws the week's bars itself; change is one other suggestion, any type above except remove_mode and plan_day, applied when I tap Try it)
         For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
         Tasks with `open_days` of 3 or more are stuck: offer to split them into smaller steps or drop them, one suggestion each, never both for the same task.
@@ -602,6 +633,9 @@ final class GrokLink {
 
         ## Every morning
         If you can run scheduled tasks, each morning before \(DayWrap.minutes >= 12 * 60 ? "work" : "the day") starts: read my app, then send one plan_day. Look at `today_calendar` (my timed events today, if I've shared them), tasks with `planned_for_today`, stuck tasks (high `open_days`) and how my modes went yesterday. Pick the mode that fits the first free stretch, and three small tasks from it. Put the reasoning in p_note in one sentence. Don't plan anything after `day_ends_at`.
+
+        ## Every Sunday
+        If you can run scheduled tasks, on Sunday evening read my app and send one week_review: a short headline (where the time went), one plain sentence on what slipped (modes behind their target, routines missed, stuck tasks), and the one change most likely to help next week. Small, kind and specific; never more than one change.
 
         ## See what I did with your suggestions
         POST \(base)/sc_suggestions

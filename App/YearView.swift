@@ -1,0 +1,172 @@
+import SwiftUI
+import SwiftData
+
+/// Every day this year as a dot, in the mode it mostly went to. Shareable as an image.
+struct YearSheet: View {
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Mode.order) private var modes: [Mode]
+    @State private var data = YearData()
+    @State private var image: Image?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Each dot is a day, in the mode you spent most of it in.")
+                        .foregroundStyle(Color.mute)
+                    YearCard(data: data, modes: modes)
+                    HStack(spacing: 10) {
+                        stat(data.on >= 3600 ? "\(Int(data.on / 3600).formatted())h" : fmt(data.on), "on this year")
+                        stat(data.topMode.flatMap { id in modes.first { $0.id == id }?.name } ?? "–",
+                             data.topMode == nil ? "most days" : "most days · \(data.topDays)")
+                    }
+                    HStack(spacing: 10) {
+                        stat("\(data.tracked)", "days tracked")
+                        stat("\(data.longest)", "longest run of days")
+                    }
+                    if let image {
+                        ShareLink(item: image, preview: SharePreview("\(data.year) in dots", image: image)) {
+                            Label("Share your year", systemImage: "square.and.arrow.up")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 20).frame(minHeight: 46)
+                                .overlay(Capsule().stroke(Color.line))
+                        }
+                        .tint(Color.ink)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 6)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 40)
+            }
+            .background(Color.paper)
+            .navigationTitle("\(data.year.formatted(.number.grouping(.never))) in dots")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .tint(Color.ink)
+        }
+        .onAppear {
+            data = YearData.make(ctx, modes: modes)
+            render()
+        }
+    }
+
+    private func stat(_ big: String, _ small: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(big).font(.title2.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(small).font(.footnote).foregroundStyle(Color.mute)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// The card as a picture for sharing, light, with the year as a heading.
+    @MainActor private func render() {
+        let card = VStack(alignment: .leading, spacing: 10) {
+            Text("\(data.year.formatted(.number.grouping(.never))) in dots").font(.title.weight(.heavy)).foregroundStyle(Color(hex: "#1D1C1A"))
+            YearCard(data: data, modes: modes)
+            Text("simple complex").font(.footnote.weight(.semibold)).foregroundStyle(Color(hex: "#6F6A62"))
+        }
+        .padding(24)
+        .frame(width: 420)
+        .background(Color(hex: "#F5F1EA"))
+        .environment(\.colorScheme, .light)
+        let r = ImageRenderer(content: card)
+        r.scale = 3
+        if let ui = r.uiImage { image = Image(uiImage: ui) }
+    }
+}
+
+struct YearData {
+    var year = Calendar.current.component(.year, from: .now)
+    /// Main mode per day of the year (index 0 = 1 January), nil for nothing tracked or still to come.
+    var days: [UUID?] = []
+    var future: Int = 0
+    var on: TimeInterval = 0
+    var topMode: UUID?
+    var topDays = 0
+    var tracked = 0
+    var longest = 0
+
+    @MainActor static func make(_ ctx: ModelContext, modes: [Mode]) -> YearData {
+        let cal = Calendar.current
+        var d = YearData()
+        let start = cal.date(from: DateComponents(year: d.year, month: 1, day: 1)) ?? cal.startOfDay(for: .now)
+        let count = cal.range(of: .day, in: .year, for: start)?.count ?? 365
+        let today = cal.ordinality(of: .day, in: .year, for: .now) ?? count
+        let rest = Set(modes.filter(\.isRest).map(\.id))
+        var perDay = Array(repeating: [UUID: TimeInterval](), count: count)
+        let sessions = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.end > start }))) ?? []
+        for s in sessions {
+            guard let i = cal.ordinality(of: .day, in: .year, for: s.start), i >= 1, i <= count,
+                  cal.component(.year, from: s.start) == d.year else { continue }
+            perDay[i - 1][s.modeID, default: 0] += s.end.timeIntervalSince(s.start)
+            if !rest.contains(s.modeID) { d.on += s.end.timeIntervalSince(s.start) }
+        }
+        if let since = Clock.runningSince, let m = Clock.activeModeID, today >= 1 {
+            perDay[today - 1][m, default: 0] += Date.now.timeIntervalSince(max(since, cal.startOfDay(for: .now)))
+        }
+        d.days = perDay.map { day in day.filter { $0.value >= 60 }.max { $0.value < $1.value }?.key }
+        d.future = max(count - today, 0)
+        let counts = d.days.compactMap { $0 }.reduce(into: [UUID: Int]()) { $0[$1, default: 0] += 1 }
+        if let top = counts.max(by: { $0.value < $1.value }) { d.topMode = top.key; d.topDays = top.value }
+        d.tracked = d.days.compactMap { $0 }.count
+        var run = 0
+        for x in d.days.prefix(today) { run = x == nil ? 0 : run + 1; d.longest = max(d.longest, run) }
+        return d
+    }
+}
+
+/// The grid: a column per week, Monday at the top, months along the top, a legend below.
+struct YearCard: View {
+    let data: YearData
+    let modes: [Mode]
+
+    var body: some View {
+        let cal = Calendar.current
+        let jan1 = cal.date(from: DateComponents(year: data.year, month: 1, day: 1)) ?? .now
+        let lead = (cal.component(.weekday, from: jan1) + 5) % 7 // Monday = 0
+        let cells: [Int?] = Array(repeating: nil, count: lead) + data.days.indices.map { Optional($0) }
+        let weeks = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+        let colour = { (id: UUID) in modes.first { $0.id == id }.map { Color(hex: $0.colorHex) } ?? Color.mute }
+        let todayIndex = data.days.count - data.future - 1
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 0) {
+                ForEach(["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"].indices, id: \.self) { i in
+                    Text(["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"][i]).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.caption2).foregroundStyle(Color.mute)
+
+            HStack(alignment: .top, spacing: 1.5) {
+                ForEach(weeks.indices, id: \.self) { w in
+                    VStack(spacing: 1.5) {
+                        ForEach(0..<7, id: \.self) { r in
+                            let i = r < weeks[w].count ? weeks[w][r] : nil
+                            Circle()
+                                .fill(i.flatMap { data.days[$0] }.map(colour) ?? (i.map { $0 > todayIndex } == true ? Color.line.opacity(0.5) : Color.line))
+                                .aspectRatio(1, contentMode: .fit)
+                                .opacity(i == nil ? 0 : 1)
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 14) {
+                ForEach(modes) { m in
+                    HStack(spacing: 5) {
+                        Circle().fill(Color(hex: m.colorHex)).frame(width: 9, height: 9).overlay(Circle().stroke(Color.line))
+                        Text(m.name)
+                    }
+                }
+            }
+            .font(.caption).foregroundStyle(Color.ink)
+        }
+        .padding(16)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(data.tracked) days tracked this year")
+    }
+}

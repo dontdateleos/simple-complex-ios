@@ -44,6 +44,9 @@ enum Nudges {
         }
         let keepOnly = UNNotificationAction(identifier: "keep", title: "Keep going", options: [])
         cats.insert(UNNotificationCategory(identifier: "block.none", actions: [keepOnly], intentIdentifiers: []))
+        let stillKeep = UNNotificationAction(identifier: "keep", title: "Yes, keep going", options: [])
+        let stillStop = UNNotificationAction(identifier: "stop", title: "Stop at my last tap", options: [.destructive])
+        cats.insert(UNNotificationCategory(identifier: "still", actions: [stillKeep, stillStop], intentIdentifiers: []))
         center.setNotificationCategories(cats)
     }
 
@@ -54,6 +57,7 @@ enum Nudges {
             registerCategories(ctx)
             scheduleCalendar(ctx)
             scheduleBlock(ctx)
+            scheduleStill(ctx)
             DayWrap.schedule(ctx)
         }
     }
@@ -114,11 +118,36 @@ enum Nudges {
         center.add(req)
     }
 
+    // MARK: Still working?
+
+    /// Three blocks with no touch: ask. No answer in 15 minutes and the app stops the clock at the last touch when it next runs.
+    static func scheduleStill(_ ctx: ModelContext) {
+        center.removePendingNotificationRequests(withIdentifiers: ["still"])
+        guard let at = Clock.stillCheckpoint(ctx), at > .now.addingTimeInterval(5) else { return }
+        let name = Store.mode(Clock.activeModeID, ctx)?.name ?? "this mode"
+        let last = Clock.stopPoint.formatted(date: .omitted, time: .shortened)
+        let c = UNMutableNotificationContent()
+        c.title = "Still in \(name)?"
+        c.body = "The clock's been going a while. No answer and it stops at \(last), your last tap."
+        c.categoryIdentifier = "still"
+        c.interruptionLevel = .timeSensitive
+        c.sound = .default
+        c.userInfo = ["kind": "still"]
+        center.add(UNNotificationRequest(identifier: "still", content: c,
+                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: at.timeIntervalSinceNow, repeats: false)))
+    }
+
     // MARK: Answering a button
 
     static func handle(_ info: [AnyHashable: Any], action: String) {
         let ctx = ModelContext(Store.container)
         let kind = info["kind"] as? String
+        if kind == "still" {
+            if action == "stop" { Clock.pause(ctx, at: Clock.stopPoint) }
+            else if action == "keep" { Clock.touch(); Clock.changed(ctx) }
+            reschedule(ctx)
+            return
+        }
         if kind == "wrap" {
             DayWrap.pending = true
             NotificationCenter.default.post(name: DayWrap.openNotice, object: nil)
@@ -140,6 +169,9 @@ enum Nudges {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Region monitoring wakes the app on arrival; the manager must exist to hear it.
+        Places.shared.start()
+        WatchLink.shared.activate()
         return true
     }
 

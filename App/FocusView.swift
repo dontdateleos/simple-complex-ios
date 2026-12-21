@@ -20,6 +20,8 @@ struct FocusView: View {
     @State private var showModes = false
     @State private var confirmDelete: Mode?
     @State private var showWrap = false
+    @State private var showYear = false
+    @State private var shotGap: TimeEditTarget?
     @FocusState private var addFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -75,6 +77,8 @@ struct FocusView: View {
         }
         .sheet(isPresented: $showModes, onDismiss: { app.refresh() }) { ModesSheet() }
         .sheet(isPresented: $showWrap) { WrapSheet().presentationDetents([.large]) }
+        .sheet(isPresented: $showYear) { YearSheet() }
+        .sheet(item: $shotGap) { TimeEditSheet(target: $0) }
         .confirmationDialog("Delete \(confirmDelete?.name ?? "mode")?",
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                             titleVisibility: .visible) {
@@ -94,6 +98,8 @@ struct FocusView: View {
                 showCapture = screen == "capture"
                 showModes = screen == "modes"
                 showWrap = screen == "wrap"
+                showYear = screen == "year"
+                if screen == "gap", let g = FixTime.gaps(Clock.spans(on: .now, ctx)).first { shotGap = .gap(g) }
                 return
             }
             #endif
@@ -101,13 +107,14 @@ struct FocusView: View {
             Store.migratePalette(ctx)
             Store.resetRoutines(ctx)
             runAuto()
+            checkStill()
             app.refresh()
             Nudges.reschedule(ctx)
             openWrapIfAsked()
             Task { await GrokLink.shared.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.refresh(); runAuto(); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
+            if phase == .active { app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
@@ -126,6 +133,7 @@ struct FocusView: View {
             } else {
                 Nudges.scheduleBlock(ctx)
             }
+            Nudges.scheduleStill(ctx)
         }
     }
 
@@ -157,12 +165,18 @@ struct FocusView: View {
 
                     Spacer(minLength: 36)
 
-                    Text(current?.name ?? "")
-                        .font(.system(size: 92, weight: .heavy))
-                        .tracking(-4.5)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-                        .contentTransition(.opacity)
+                    // The old name slides off and blurs while the new one sharpens in, as the colour pours.
+                    ZStack(alignment: .leading) {
+                        Text(current?.name ?? "")
+                            .font(.system(size: 92, weight: .heavy))
+                            .tracking(-4.5)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.45)
+                            .id(current?.id)
+                            .transition(reduceMotion ? .opacity : .nameSwap)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .animation(.easeInOut(duration: 0.45), value: current?.id)
 
                     timerRow(running: running, elapsed: elapsed, block: block, today: todayHere, rest: rest, on: on)
                         .padding(.top, 10)
@@ -462,10 +476,19 @@ struct FocusView: View {
                     ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint) }
                 }
                 if visible.isEmpty {
-                    Text(m?.isRest == true ? "Nothing to do. That is the point." : "All clear.")
-                        .foregroundStyle(Color.mute)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 22)
+                    // A resting blob in the mode's colour.
+                    VStack(spacing: 14) {
+                        BlobView(color: Color(hex: m?.colorHex ?? "#C5CDC5"), fast: false)
+                            .frame(width: 110, height: 92)
+                            .accessibilityHidden(true)
+                        VStack(spacing: 3) {
+                            Text(m?.isRest == true ? "Nothing to do." : "All clear.").font(.headline).foregroundStyle(Color.ink)
+                            if m?.isRest == true { Text("That is the point.").font(.subheadline).foregroundStyle(Color.mute) }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 34)
+                    .padding(.bottom, 22)
                 }
             }
             .padding(.top, 4)
@@ -594,6 +617,15 @@ struct FocusView: View {
         showWrap = true
     }
 
+    /// Coming back to the app: if the Still working? question went unanswered, stop at the last tap. Then count this as a tap.
+    private func checkStill() {
+        if let at = Clock.autoStopIfIgnored(ctx) {
+            app.refresh()
+            app.show("Stopped at \(at.formatted(date: .omitted, time: .shortened)), your last tap")
+        }
+        Clock.touch()
+    }
+
     private func runAuto() {
         Store.resetRoutines(ctx)
         if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
@@ -684,5 +716,21 @@ struct TaskRow: View {
         }
         if parts.isEmpty && !task.note.isEmpty { parts.append("Note") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// The mode name changing: in from the right, sharpening; out to the left, blurring.
+private struct NameSwap: ViewModifier {
+    let x: CGFloat
+    let blur: CGFloat
+    let opacity: Double
+    func body(content: Content) -> some View { content.offset(x: x).blur(radius: blur).opacity(opacity) }
+}
+
+extension AnyTransition {
+    static var nameSwap: AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: NameSwap(x: 48, blur: 10, opacity: 0), identity: NameSwap(x: 0, blur: 0, opacity: 1)),
+            removal: .modifier(active: NameSwap(x: -48, blur: 10, opacity: 0), identity: NameSwap(x: 0, blur: 0, opacity: 1)))
     }
 }

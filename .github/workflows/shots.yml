@@ -75,6 +75,11 @@ jobs:
           shot 10-wrap   -shots wrap -shotMode Build -shotEvening 1
           shot 11-evening -shots focus -shotMode Build -shotEvening 1
           shot 12-offrun -shots focus -shotMode Off -shotRunning 50
+          shot 13-year   -shots year -shotMode Build
+          shot 14-gap    -shots gap -shotMode Build
+          shot 15-empty  -shots focus -shotMode Admin -shotEmpty 1
+          shot 16-review -shots focus -shotMode Build -shotReview 1
+          shot 17-wrap   -shots wrap -shotMode Admin -shotEvening 1
           # The same screens in dark mode.
           xcrun simctl ui "$UDID" appearance dark
           sleep 2
@@ -87,6 +92,8 @@ jobs:
           shot d8-detail  -shots detail -shotMode Off
           shot d9-habit   -shots habit -shotMode Build
           shot d10-wrap   -shots wrap -shotMode Build -shotEvening 1
+          shot d13-year   -shots year -shotMode Build
+          shot d15-empty  -shots focus -shotMode Off -shotEmpty 1
           ls -la shots
 
       - name: If the app is not running, say why

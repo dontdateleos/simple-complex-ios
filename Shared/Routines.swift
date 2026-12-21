@@ -178,6 +178,11 @@ extension TaskItem {
     }
 
     /// Whole days since a one-off task was added and still open: 1 is "from yesterday".
+    /// Hide it without deleting: done, but with no done date, so no list or count picks it up.
+    func letGo() { done = true; doneAt = nil; letGoAt = .now; focusDay = "" }
+    func restore() { done = false; doneAt = nil; letGoAt = nil }
+    var isLetGo: Bool { letGoAt != nil }
+
     /// Planned for this day (by the day wrap or Grok's morning plan), and still open.
     func isFocus(on date: Date = .now) -> Bool { !done && !focusDay.isEmpty && focusDay == Self.dayKey(date) }
 
@@ -201,5 +206,16 @@ extension Store {
             changed = true
         }
         if changed { try? ctx.save() }
+        purgeLetGo(ctx)
+    }
+
+    /// Let-go tasks are kept 30 days in case you want one back, then removed.
+    static func purgeLetGo(_ ctx: ModelContext) {
+        let cut = Date.now.addingTimeInterval(-30 * 86400)
+        let old = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.letGoAt != nil }))) ?? []
+        let gone = old.filter { ($0.letGoAt ?? .now) < cut }
+        guard !gone.isEmpty else { return }
+        gone.forEach(ctx.delete)
+        try? ctx.save()
     }
 }

@@ -141,7 +141,8 @@ struct SuggestionCards: View {
         if !link.suggestions.isEmpty {
             VStack(spacing: 8) {
                 ForEach(link.suggestions) { s in
-                    if expanded.contains(s.id) { card(s) } else { line(s) }
+                    if s.type == "week_review" { WeekReviewCard(s: s) { decide(s, add: $0) } }
+                    else if expanded.contains(s.id) { card(s) } else { line(s) }
                 }
             }
             .padding(.top, 10)
@@ -231,5 +232,90 @@ struct SuggestionCards: View {
             if let msg = await link.decide(s, add: add, ctx) { app.show(msg) }
             app.refresh()
         }
+    }
+}
+
+/// Grok's Sunday review: the week in bars per mode (counted here, not by Grok), what slipped, and one change to try.
+struct WeekReviewCard: View {
+    let s: Suggestion
+    let decide: (Bool) -> Void
+    @Environment(\.modelContext) private var ctx
+    @Query(sort: \Mode.order) private var modes: [Mode]
+
+    var body: some View {
+        let link = GrokLink.shared
+        let p = s.payload
+        let week = Self.week(ctx)
+        let top = max(week.values.map { $0.reduce(0, +) }.max() ?? 1, 1)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(s.sender) · your week").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+            Text(p.headline ?? "Your week").font(.title3.weight(.heavy)).foregroundStyle(Color.ink)
+
+            VStack(spacing: 6) {
+                ForEach(modes.filter { (week[$0.id]?.reduce(0, +) ?? 0) >= 60 }) { m in
+                    let days = week[m.id] ?? []
+                    HStack(spacing: 8) {
+                        Text(m.name).font(.caption).foregroundStyle(Color.mute).frame(width: 52, alignment: .leading).lineLimit(1)
+                        HStack(alignment: .bottom, spacing: 3) {
+                            ForEach(days.indices, id: \.self) { i in
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(Color(hex: m.colorHex))
+                                    .frame(height: max(3, 22 * days[i] / (top / 3)))
+                                    .frame(maxWidth: .infinity, maxHeight: 22, alignment: .bottom)
+                                    .opacity(days[i] > 0 ? 1 : 0.25)
+                            }
+                        }
+                        Text(fmt(days.reduce(0, +))).font(.caption.weight(.semibold)).monospacedDigit().frame(width: 46, alignment: .trailing)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+
+            if let slipped = p.slipped, !slipped.isEmpty {
+                Text(slipped).font(.subheadline).foregroundStyle(Color.ink)
+            }
+            if let inner = s.inner {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Try this week").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                    Text(p.change_text ?? link.describe(inner, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
+                    if let note = s.note, !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.mute) }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.paper.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+            } else if let note = s.note, !note.isEmpty {
+                Text(note).font(.footnote).foregroundStyle(Color.mute)
+            }
+            HStack(spacing: 10) {
+                Button(s.actionLabel) { decide(true) }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18).frame(minHeight: 44)
+                    .background(Color.ink, in: Capsule())
+                    .foregroundStyle(Color.paper)
+                if s.inner != nil {
+                    Button("Not this week") { decide(false) }
+                        .font(.subheadline)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .foregroundStyle(Color.mute)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    /// Seconds per mode for each of the last seven days, oldest first.
+    static func week(_ ctx: ModelContext) -> [UUID: [TimeInterval]] {
+        let cal = Calendar.current
+        var out: [UUID: [TimeInterval]] = [:]
+        for i in 0..<7 {
+            let day = cal.date(byAdding: .day, value: i - 6, to: .now) ?? .now
+            for (id, t) in Clock.totals(on: day, ctx) {
+                out[id, default: Array(repeating: 0, count: 7)][i] += t
+            }
+        }
+        return out
     }
 }

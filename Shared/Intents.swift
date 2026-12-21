@@ -64,6 +64,33 @@ struct ToggleClockIntent: LiveActivityIntent {
     }
 }
 
+/// "Yes, keep going" on the Still working? question: counts as a touch, so it asks again three blocks later.
+struct KeepGoingIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Keep going"
+    static var description = IntentDescription("Tells the clock you're still working.")
+    static var isDiscoverable = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        Clock.touch()
+        Clock.changed(ModelContext(Store.container))
+        return .result()
+    }
+}
+
+/// "Stop at 11:40": ends the running clock at your last touch instead of now.
+struct StopAtLastTouchIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Stop at last touch"
+    static var description = IntentDescription("Stops the clock at the last time you used it.")
+    static var isDiscoverable = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        Clock.pause(ModelContext(Store.container), at: Clock.stopPoint)
+        return .result()
+    }
+}
+
 struct AddTaskIntent: AppIntent {
     static var title: LocalizedStringResource = "Add task"
     static var description = IntentDescription("Adds a task to a mode. Several lines become several tasks.")

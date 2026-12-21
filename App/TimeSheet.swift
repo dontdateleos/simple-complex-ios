@@ -12,6 +12,8 @@ struct TimeSheet: View {
     @Query private var tasks: [TaskItem]
     @State private var filter: UUID?
     @State private var tick = 0
+    @State private var editing: TimeEditTarget?
+    @State private var showYear = false
 
     private let refresh = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
@@ -21,6 +23,7 @@ struct TimeSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     today
                     week
+                    letGoList
                     history
                 }
                 .padding(.horizontal, 22)
@@ -36,6 +39,8 @@ struct TimeSheet: View {
             }
         }
         .onReceive(refresh) { _ in if app.runningSince != nil { tick += 1 } }
+        .sheet(item: $editing) { TimeEditSheet(target: $0) { tick += 1 } }
+        .sheet(isPresented: $showYear) { YearSheet() }
     }
 
     private func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
@@ -56,11 +61,32 @@ struct TimeSheet: View {
                 .foregroundStyle(Color.mute)
                 .padding(.bottom, 14)
 
-            DayStrip(spans: spans, day: .now, color: color, height: 52, showNow: true)
+            let gaps = FixTime.gaps(spans)
+            DayStrip(spans: spans, day: .now, color: color, height: 52, showNow: true, gaps: gaps)
             HStack {
                 Text("12am"); Spacer(); Text("6am"); Spacer(); Text("12pm"); Spacer(); Text("6pm"); Spacer(); Text("12am")
             }
             .font(.footnote).foregroundStyle(Color.mute).padding(.top, 6)
+
+            // Forgot the clock? Each untracked stretch gets a row to fill it.
+            ForEach(gaps) { g in
+                Button { editing = .gap(g) } label: {
+                    HStack(spacing: 10) {
+                        Stripes().frame(width: 22, height: 14).clipShape(RoundedRectangle(cornerRadius: 4))
+                        Text("Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))")
+                            .foregroundStyle(Color.ink)
+                        Text("· \(fmt(g.duration))").foregroundStyle(Color.mute)
+                        Spacer()
+                        Text("Fill").fontWeight(.semibold).foregroundStyle(Color.ink)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                    }
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
 
             VStack(spacing: 14) {
                 ForEach(modes) { m in
@@ -83,18 +109,64 @@ struct TimeSheet: View {
 
             DisclosureGroup("Today's sessions (\(spans.count))") {
                 ForEach(spans.reversed()) { s in
+                    Button { edit(s, among: spans) } label: {
                     HStack(spacing: 12) {
                         Circle().fill(color(s.modeID)).frame(width: 10, height: 10)
                         Text(name(s.modeID))
                         Spacer()
                         Text("\(s.start.formatted(date: .omitted, time: .shortened))–\(s.live ? "now" : s.end.formatted(date: .omitted, time: .shortened)) · \(fmt(s.duration))")
                             .font(.subheadline).foregroundStyle(Color.mute).monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
                     }
                     .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.ink)
+                    .accessibilityHint("Change its times or mode")
                     .contextMenu { if !s.live { Button("Delete session", role: .destructive) { delete(s.id) } } }
                 }
             }
             .tint(Color.mute)
+        }
+    }
+
+    /// Open a session to move its ends, between its neighbours. The running one only moves its start.
+    private func edit(_ s: Span, among spans: [Span]) {
+        let sorted = spans.sorted { $0.start < $1.start }
+        guard let i = sorted.firstIndex(where: { $0.id == s.id }) else { return }
+        let lower = i > 0 ? sorted[i - 1].end : Calendar.current.startOfDay(for: s.start)
+        if s.live { editing = .live(since: s.start, lower: lower); return }
+        let upper = i + 1 < sorted.count ? sorted[i + 1].start : min(.now, Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: s.start))!)
+        guard let saved = sessions.first(where: { $0.id == s.id }) else { return }
+        editing = .session(saved, lower: lower, upper: upper)
+    }
+
+    // MARK: Let go
+
+    @ViewBuilder
+    private var letGoList: some View {
+        let gone = tasks.filter(\.isLetGo).sorted { ($0.letGoAt ?? .now) > ($1.letGoAt ?? .now) }
+        if !gone.isEmpty {
+            DisclosureGroup("Let go (\(gone.count))") {
+                ForEach(gone) { t in
+                    HStack(spacing: 12) {
+                        Circle().fill(color(t.modeID)).frame(width: 10, height: 10)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.title)
+                            let left = 30 - (Calendar.current.dateComponents([.day], from: t.letGoAt ?? .now, to: .now).day ?? 0)
+                            Text("\(name(t.modeID)) · gone in \(max(left, 1)) day\(left == 1 ? "" : "s")").font(.footnote).foregroundStyle(Color.mute)
+                        }
+                        Spacer()
+                        Button("Bring back") { t.restore(); try? ctx.save() }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderless)
+                    }
+                    .frame(minHeight: 48)
+                }
+            }
+            .tint(Color.mute)
+            .padding(.top, 24)
         }
     }
 
@@ -113,7 +185,16 @@ struct TimeSheet: View {
         let recap = Recap.make(ctx, modes: modes)
 
         return VStack(alignment: .leading, spacing: 0) {
-            Text("This week").font(.title2.weight(.heavy)).padding(.top, 30)
+            HStack(alignment: .firstTextBaseline) {
+                Text("This week").font(.title2.weight(.heavy))
+                Spacer()
+                Button { showYear = true } label: {
+                    Text("\(Calendar.current.component(.year, from: .now).formatted(.number.grouping(.never))) in dots →").font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.ink)
+            }
+            .padding(.top, 30)
             Text(recap.top.map { "Most of your on-time went to \(name($0)): \(fmt(recap.topTime)) across 7 days." } ?? "Your week fills in as you switch modes.")
                 .foregroundStyle(Color.mute).padding(.top, 4)
 
@@ -265,12 +346,18 @@ struct DayStrip: View {
     let color: (UUID) -> Color
     let height: CGFloat
     let showNow: Bool
+    var gaps: [FixTime.Gap] = []
 
     var body: some View {
         GeometryReader { g in
             let d0 = Calendar.current.startOfDay(for: day)
             ZStack(alignment: .leading) {
                 Color.card
+                ForEach(gaps) { gap in
+                    Stripes()
+                        .frame(width: max(g.size.width * gap.duration / 86400, 2))
+                        .offset(x: g.size.width * gap.start.timeIntervalSince(d0) / 86400)
+                }
                 ForEach(spans) { s in
                     color(s.modeID)
                         .frame(width: max(g.size.width * s.duration / 86400, 2))

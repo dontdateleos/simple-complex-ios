@@ -36,11 +36,47 @@ enum Clock {
 
     static var isRunning: Bool { runningSince != nil }
 
+    // MARK: Still working?
+
+    /// The last time you touched the clock or opened the app.
+    static var lastActive: Date? {
+        get { let t = d.double(forKey: "lastActive"); return t > 0 ? Date(timeIntervalSince1970: t) : nil }
+        set { d.set(newValue?.timeIntervalSince1970 ?? 0, forKey: "lastActive") }
+    }
+
+    /// Ask if you're still working when the clock has run three blocks without a touch. On unless turned off.
+    static var askStill: Bool {
+        get { d.object(forKey: "still.on") as? Bool ?? true }
+        set { d.set(newValue, forKey: "still.on") }
+    }
+
+    static func touch() { lastActive = .now }
+
+    /// The moment to ask, or nil when there's nothing to ask (stopped, a rest mode, or turned off).
+    static func stillCheckpoint(_ ctx: ModelContext) -> Date? {
+        guard askStill, let since = runningSince, Store.mode(activeModeID, ctx)?.isRest != true else { return nil }
+        let from = max(since, lastActive ?? since)
+        return from.addingTimeInterval(TimeInterval(blockMinutes * 60 * 3))
+    }
+
+    /// What "Stop" means: the last touch, or the clock's start if that's later.
+    static var stopPoint: Date { max(runningSince ?? .now, lastActive ?? runningSince ?? .now) }
+
+    /// Nobody answered for 15 minutes after asking: stop the clock at the last touch. Returns that moment.
+    @discardableResult
+    static func autoStopIfIgnored(_ ctx: ModelContext) -> Date? {
+        guard let cp = stillCheckpoint(ctx), Date.now > cp.addingTimeInterval(15 * 60) else { return nil }
+        let at = stopPoint
+        pause(ctx, at: at)
+        return at
+    }
+
     // MARK: Actions
 
     /// Switch to a mode and make sure the clock is running in it.
     static func start(_ id: UUID, _ ctx: ModelContext) {
-        if isRunning && activeModeID == id { return }
+        touch()
+        if isRunning && activeModeID == id { changed(ctx); return }
         endSession(ctx)
         activeModeID = id
         runningSince = .now
@@ -65,6 +101,7 @@ enum Clock {
 
     /// Switch to a mode. If the clock is running it moves with you; if not, it stays stopped.
     static func select(_ id: UUID, _ ctx: ModelContext) {
+        touch()
         if isRunning { start(id, ctx) } else { activeModeID = id; changed(ctx) }
     }
 
@@ -74,6 +111,7 @@ enum Clock {
     }
 
     static func toggle(_ ctx: ModelContext) {
+        touch()
         if isRunning { pause(ctx) }
         else if let id = activeModeID ?? Store.modes(ctx).first?.id { start(id, ctx) }
     }
@@ -95,13 +133,18 @@ enum Clock {
         try? ctx.save()
     }
 
-    /// Tell the widget and Live Activity that something changed.
+    /// Set by the app to tell the watch; nil in the widget.
+    static var onChange: (() -> Void)?
+
+    /// Tell the widget, Live Activity and watch that something changed.
     static func changed(_ ctx: ModelContext?) {
         WidgetCenter.shared.reloadAllTimelines()
+        onChange?()
         let context = ctx ?? ModelContext(Store.container)
         let mode = Store.mode(activeModeID, context)
         let next = mode.flatMap { m in runningSince.flatMap { suggestedNext(after: m.id, at: $0.addingTimeInterval(TimeInterval(blockMinutes * 60)), context) } }
-        LiveActivity.sync(mode: mode, since: runningSince, block: blockMinutes, next: next)
+        LiveActivity.sync(mode: mode, since: runningSince, block: blockMinutes, next: next,
+                          askAt: stillCheckpoint(context), stopAt: stopPoint)
     }
 
     // MARK: Reading time
@@ -207,6 +250,8 @@ struct ClockAttributes: ActivityAttributes {
         var nextID: UUID? = nil
         var nextName: String? = nil
         var nextHex: String? = nil
+        /// For "Still in Build?": where Stop would end the clock.
+        var stopAt: Date? = nil
 
         var blockEnd: Date { start.addingTimeInterval(TimeInterval(blockMinutes * 60)) }
     }
@@ -216,7 +261,7 @@ struct ClockAttributes: ActivityAttributes {
 
 @MainActor
 enum LiveActivity {
-    static func sync(mode: Mode?, since: Date?, block: Int, next: Mode? = nil) {
+    static func sync(mode: Mode?, since: Date?, block: Int, next: Mode? = nil, askAt: Date? = nil, stopAt: Date? = nil) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let name = mode?.name, hex = mode?.colorHex
         let nextID = next?.id, nextName = next?.name, nextHex = next?.colorHex
@@ -227,14 +272,14 @@ enum LiveActivity {
                 return
             }
             let state = ClockAttributes.ContentState(start: since, blockMinutes: block,
-                                                     nextID: nextID, nextName: nextName, nextHex: nextHex)
+                                                     nextID: nextID, nextName: nextName, nextHex: nextHex, stopAt: stopAt)
             if let a = current.first, a.attributes.modeName == name {
-                await a.update(ActivityContent(state: state, staleDate: nil))
+                await a.update(ActivityContent(state: state, staleDate: askAt))
                 return
             }
             for a in current { await a.end(nil, dismissalPolicy: .immediate) }
             _ = try? Activity.request(attributes: ClockAttributes(modeName: name, colorHex: hex),
-                                      content: ActivityContent(state: state, staleDate: nil))
+                                      content: ActivityContent(state: state, staleDate: askAt))
         }
     }
 }

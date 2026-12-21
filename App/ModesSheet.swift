@@ -27,6 +27,11 @@ struct ModesSheet: View {
                 } footer: {
                     Text("Let Grok read your tasks and time and suggest what's next.")
                 }
+                Section {
+                    NavigationLink { PlacesPage() } label: { Label("Places", systemImage: "mappin.and.ellipse") }
+                } footer: {
+                    Text("Arrive somewhere, switch mode. Leave, and the clock stops.")
+                }
                 CalendarSection()
                 BlockNudgeSection()
                 DayWrapSection()
@@ -209,6 +214,7 @@ private struct ProjectRow: View {
 private struct BlockNudgeSection: View {
     @Environment(\.modelContext) private var ctx
     @State private var on = Nudges.blockNudge
+    @State private var still = Clock.askStill
 
     var body: some View {
         Section {
@@ -217,8 +223,14 @@ private struct BlockNudgeSection: View {
                     Nudges.blockNudge = v
                     if v { Task { await Nudges.requestPermission(); Nudges.reschedule(ctx) } }
                 }
+            Toggle("Ask if I'm still working", isOn: $still)
+                .onChange(of: still) { _, v in
+                    Clock.askStill = v
+                    Clock.changed(ctx)
+                    Nudges.reschedule(ctx)
+                }
         } footer: {
-            Text("When your focus block runs out, a notification offers Keep going, or a switch to the mode you usually do around then.")
+            Text("When your focus block runs out, a notification offers Keep going, or a switch to the mode you usually do around then. If the clock runs three blocks without a tap, it asks if you're still there; no answer and it stops at your last tap.")
         }
     }
 }

@@ -195,10 +195,54 @@ private struct SwitchButton: View {
     }
 }
 
+/// Three blocks with no touch: "Still in Build?" with Keep going, or stop at the last touch.
+private struct StillAsk: View {
+    let name: String
+    let state: ClockAttributes.ContentState
+    let on: Color
+    let accent: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                BlockRing(state: state, color: on).frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Still in \(name)?").font(.system(size: 22, weight: .heavy))
+                    HStack(spacing: 4) {
+                        Text(state.start, style: .timer).monospacedDigit()
+                        if let at = state.stopAt { Text("· last touch \(at.formatted(date: .omitted, time: .shortened))") }
+                    }
+                    .font(.subheadline).opacity(0.85)
+                }
+            }
+            HStack(spacing: 8) {
+                Button(intent: KeepGoingIntent()) {
+                    Text("Yes, keep going").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity).frame(height: 38)
+                        .background(on.opacity(0.18), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                Button(intent: StopAtLastTouchIntent()) {
+                    Text(state.stopAt.map { "Stop at \($0.formatted(date: .omitted, time: .shortened))" } ?? "Stop")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity).frame(height: 38)
+                        .background(on, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
 struct ClockLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ClockAttributes.self) { context in
             let on = Palette.on(context.attributes.colorHex)
+            Group {
+            if context.isStale {
+                StillAsk(name: context.attributes.modeName, state: context.state, on: on, accent: Color(hex: context.attributes.colorHex))
+            } else {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {
                     BlockRing(state: context.state, color: on)
@@ -224,6 +268,8 @@ struct ClockLiveActivity: Widget {
                     SwitchButton(state: context.state, on: on)
                 }
             }
+            }
+            }
             .padding(18)
             .foregroundStyle(on)
             .activityBackgroundTint(Color(hex: context.attributes.colorHex))
@@ -244,6 +290,9 @@ struct ClockLiveActivity: Widget {
                         .frame(maxWidth: 90, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    if context.isStale {
+                        StillAsk(name: context.attributes.modeName, state: context.state, on: .white, accent: Palette.isLight(context.attributes.colorHex) ? Color(hex: "#1D1C1A") : tint)
+                    } else {
                     HStack(spacing: 8) {
                         Button(intent: ToggleClockIntent()) {
                             Image(systemName: "pause.fill").frame(width: 36, height: 36).background(.white.opacity(0.15), in: Circle())
@@ -254,6 +303,7 @@ struct ClockLiveActivity: Widget {
                         SwitchButton(state: context.state, on: .white)
                     }
                     .foregroundStyle(.white)
+                    }
                 }
             } compactLeading: {
                 BlockRing(state: context.state, color: ring).frame(width: 18, height: 18)

@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.jordandf
   deploymentTarget:
     iOS: "26.0"
+    watchOS: "26.0"
   createIntermediateGroups: true
 
 settings:
@@ -20,6 +21,7 @@ targets:
     sources:
       - App
       - Shared
+      - WatchShared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex
@@ -35,6 +37,8 @@ targets:
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
         NSCalendarsFullAccessUsageDescription: simple complex reads your calendar to switch modes when an event starts. Nothing leaves your phone.
+        NSLocationWhenInUseUsageDescription: simple complex uses your location to save a place, like your gym or office, so arriving there can switch modes.
+        NSLocationAlwaysAndWhenInUseUsageDescription: simple complex switches mode when you arrive at a place you saved, and stops the clock when you leave, even with the app closed. Your location stays on your phone.
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [remote-notification]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -56,6 +60,7 @@ targets:
         aps-environment: development
     dependencies:
       - target: SimpleComplexWidgets
+      - target: SimpleComplexWatch
 
   SimpleComplexWidgets:
     type: app-extension
@@ -78,6 +83,60 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: Widgets/SimpleComplexWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.jordandf.simplecomplex
+
+  # The watch app: mode dots, the clock, and complications. It talks to the phone over WatchConnectivity.
+  SimpleComplexWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Watch
+      - WatchShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex.watchkitapp
+        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: simple complex
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.jordandf.simplecomplex
+    entitlements:
+      path: Watch/SimpleComplexWatch.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.jordandf.simplecomplex
+    dependencies:
+      - target: SimpleComplexWatchWidgets
+
+  SimpleComplexWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - WatchWidgets
+      - WatchShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex.watchkitapp.widgets
+        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+        TARGETED_DEVICE_FAMILY: "4"
+    info:
+      path: WatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: simple complex
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: WatchWidgets/SimpleComplexWatchWidgets.entitlements
       properties:
         com.apple.security.application-groups:
           - group.com.jordandf.simplecomplex

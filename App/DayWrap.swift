@@ -120,7 +120,10 @@ struct WrapSheet: View {
     @State private var sorted: Set<UUID> = []
 
     var body: some View {
-        let left = day.leftovers.filter { !sorted.contains($0.id) }
+        let open = day.leftovers.filter { !sorted.contains($0.id) }
+        // Open a week or more: one line to let them all go, instead of a row each.
+        let stale = open.filter { $0.daysOpen() >= 7 }
+        let left = open.filter { $0.daysOpen() < 7 }
         NavigationStack {
             List {
                 Section {
@@ -138,18 +141,41 @@ struct WrapSheet: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
 
-                if left.isEmpty {
+                if !stale.isEmpty {
+                    Section {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("\(stale.count) task\(stale.count == 1 ? "" : "s") open over a week").font(.headline).foregroundStyle(Color.ink)
+                                Text(staleNames(stale)).font(.footnote).foregroundStyle(Color.mute).lineLimit(2)
+                            }
+                            Spacer(minLength: 8)
+                            Button("Let go") { withAnimation { stale.forEach(drop) } }
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 16).frame(minHeight: 38)
+                                .background(Color.ink, in: Capsule())
+                                .foregroundStyle(Color.paper)
+                                .buttonStyle(.plain)
+                                .fixedSize()
+                        }
+                        .padding(.vertical, 4)
+                        .listRowBackground(Color.card)
+                    } footer: {
+                        Text("Let-go tasks wait in Time › Let go for 30 days, in case you want one back.")
+                    }
+                }
+
+                if left.isEmpty && stale.isEmpty {
                     Section {
                         Text(day.leftovers.isEmpty ? "Nothing left over. Good day." : "All sorted. See you tomorrow.")
                             .foregroundStyle(Color.mute)
                     }
-                } else {
+                } else if !left.isEmpty {
                     Section {
                         ForEach(left) { t in row(t) }
                     } header: {
                         Text("Left to sort · \(left.count)")
                     } footer: {
-                        Text("Swipe right to plan it for tomorrow, left to drop it. Anything you leave stays where it is.")
+                        Text("Swipe right to plan it for tomorrow, left to let it go. Anything you leave stays where it is.")
                     }
                     Section {
                         Button("Plan all \(left.count) for tomorrow") {
@@ -186,10 +212,10 @@ struct WrapSheet: View {
                 .tint(Color(hex: "#2E6B4F"))
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { withAnimation { drop(t) } } label: { Label("Drop", systemImage: "trash") }
+            Button(role: .destructive) { withAnimation { drop(t) } } label: { Label("Let go", systemImage: "wind") }
         }
         .accessibilityAction(named: "Plan for tomorrow") { tomorrow(t) }
-        .accessibilityAction(named: "Drop") { drop(t) }
+        .accessibilityAction(named: "Let go") { drop(t) }
     }
 
     private func stat(_ big: String, _ small: String) -> some View {
@@ -208,10 +234,16 @@ struct WrapSheet: View {
         sorted.insert(t.id)
     }
 
+    /// Let it go: hidden for 30 days, then removed. Time › Let go brings it back.
     private func drop(_ t: TaskItem) {
         sorted.insert(t.id)
-        ctx.delete(t)
+        t.letGo()
         try? ctx.save()
+    }
+
+    private func staleNames(_ ts: [TaskItem]) -> String {
+        let names = ts.prefix(3).map(\.title)
+        return names.joined(separator: ", ") + (ts.count > 3 ? ", +\(ts.count - 3)" : "")
     }
 }
 

@@ -50,7 +50,7 @@ create table if not exists public.sc_suggestions (
   device_id uuid not null references public.sc_devices(id) on delete cascade,
   key_id uuid references public.sc_keys(id) on delete set null,
   from_label text,
-  type text not null check (type in ('add_tasks','move_task','drop_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','plan_day','add_project','edit_project')),
+  type text not null check (type in ('add_tasks','move_task','drop_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','plan_day','add_project','edit_project','week_review')),
   payload jsonb not null,
   note text check (char_length(note) <= 300),
   status text not null default 'waiting' check (status in ('waiting','added','let_go')),
@@ -59,7 +59,7 @@ create table if not exists public.sc_suggestions (
 );
 -- (re-running upgrades the list of types on a table made by an earlier version)
 alter table public.sc_suggestions drop constraint if exists sc_suggestions_type_check;
-alter table public.sc_suggestions add constraint sc_suggestions_type_check check (type in ('add_tasks','move_task','drop_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','plan_day','add_project','edit_project'));
+alter table public.sc_suggestions add constraint sc_suggestions_type_check check (type in ('add_tasks','move_task','drop_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','plan_day','add_project','edit_project','week_review'));
 create index if not exists sc_suggestions_device_idx on public.sc_suggestions (device_id, status, created_at desc);
 
 alter table public.sc_devices enable row level security;
@@ -192,13 +192,16 @@ end $$;
 --   plan_day:     {"mode":"Build","task_ids":["<id>","<id>","<id>"]}               (morning plan: start there, those tasks first)
 --   add_project:  {"mode":"Build","name":"Rooms","goal":"Beta by February"}
 --   edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}
+--   week_review:  {"headline":"Build got 14h…","slipped":"…","change_text":"Start Admin at 9 on Mondays",
+--                  "change":{"type":"auto_switch","payload":{"mode":"Admin","times":[{"time":"09:00","days":"weekdays"}]}}}
+--                 (the Sunday review, with one change to try)
 create or replace function public.sc_send(p_token text, p_type text, p_payload jsonb, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare k record; sid uuid;
 begin
   select * into k from public._sc_key(p_token, false);
-  if p_type not in ('add_tasks','move_task','drop_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','plan_day','add_project','edit_project') then
-    raise exception 'unknown type %, use add_tasks, move_task, drop_task, daily_target, auto_switch, add_mode, edit_mode, remove_mode, start_mode, plan_day, add_project or edit_project', p_type;
+  if p_type not in ('add_tasks','move_task','drop_task','daily_target','auto_switch','add_mode','edit_mode','remove_mode','start_mode','plan_day','add_project','edit_project','week_review') then
+    raise exception 'unknown type %, use add_tasks, move_task, drop_task, daily_target, auto_switch, add_mode, edit_mode, remove_mode, start_mode, plan_day, add_project, edit_project or week_review', p_type;
   end if;
   if jsonb_typeof(p_payload) is distinct from 'object' then raise exception 'payload must be an object'; end if;
   if pg_column_size(p_payload) > 20000 then raise exception 'payload too large'; end if;
@@ -217,6 +220,21 @@ begin
   end if;
   if p_type = 'plan_day' and p_payload ? 'task_ids' and jsonb_typeof(p_payload->'task_ids') is distinct from 'array' then
     raise exception 'plan_day task_ids must be a list of task ids';
+  end if;
+  if p_type = 'week_review' then
+    if coalesce(trim(p_payload->>'headline'), '') = '' then raise exception 'week_review needs a headline'; end if;
+    if p_payload ? 'change' then
+      if jsonb_typeof(p_payload->'change') is distinct from 'object' or jsonb_typeof(p_payload->'change'->'payload') is distinct from 'object' then
+        raise exception 'week_review change must be {"type": ..., "payload": {...}}';
+      end if;
+      if coalesce(p_payload->'change'->>'type', '') not in ('add_tasks','move_task','drop_task','daily_target','auto_switch','add_mode','edit_mode','start_mode','add_project','edit_project') then
+        raise exception 'week_review change type must be one of add_tasks, move_task, drop_task, daily_target, auto_switch, add_mode, edit_mode, start_mode, add_project or edit_project';
+      end if;
+      if p_payload->'change'->>'type' <> 'add_mode' and p_payload->'change'->>'type' <> 'drop_task' and p_payload->'change'->>'type' <> 'add_tasks'
+         and coalesce(trim(p_payload->'change'->'payload'->>'mode'), '') = '' then
+        raise exception 'week_review change needs the mode it is for';
+      end if;
+    end if;
   end if;
   if p_type = 'edit_project' and coalesce(trim(p_payload->>'project'), '') = '' then
     raise exception 'edit_project needs the project it is for';

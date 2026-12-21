@@ -58,7 +58,8 @@ enum Shots {
         task(work, "Book a room for Thursday")
         task(work, "Read the new brief")
         task(work, "Send notes from Monday", done: true)
-        task(admin, "Renew the car registration", daysAgo: 4)
+        task(admin, "Renew the car registration", daysAgo: 9)
+        task(admin, "Clear out the spare room", daysAgo: 12)
         task(admin, "Book the dentist")
         task(admin, "Pay the power bill", done: true)
 
@@ -117,12 +118,42 @@ enum Shots {
             session(build, day: day, 13, 30, minutes: 65 + (day * 23) % 70)
             if !weekend { session(work, day: day, 15, 30, minutes: 50 + (day * 11) % 40) }
         }
+        // Further back: a day a mode, for the year in dots.
+        let longAgo = min(cal.ordinality(of: .day, in: .year, for: now) ?? 1, 360)
+        if longAgo > 11 {
+            for day in 10..<longAgo where (day * 7) % 11 != 0 {
+                let d = cal.date(byAdding: .day, value: -day, to: now)!
+                let wd = cal.component(.weekday, from: d)
+                let m: Mode = wd == 1 || wd == 7 ? (day % 3 == 0 ? build : off) : (day % 5 == 0 ? build : day % 7 == 0 ? admin : work)
+                session(m, day: day, 10, 0, minutes: 120 + day % 60)
+            }
+        }
+        // A let-go task, for Time › Let go.
+        let gone = TaskItem(modeID: admin.id, projectID: nil, title: "Sort the old receipts", createdAt: now.addingTimeInterval(-20 * 86400))
+        gone.letGo()
+        gone.letGoAt = now.addingTimeInterval(-4 * 86400)
+        ctx.insert(gone)
+        // `-shotEmpty 1`: clear the shown mode's open tasks, for the empty state.
+        if arg("-shotEmpty") == "1" {
+            let wantedEmpty = (arg("-shotMode") ?? "Build").lowercased()
+            if let m = modes.first(where: { $0.name.lowercased() == wantedEmpty }) {
+                let id = m.id
+                for t in (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id && !$0.done }))) ?? [] where !t.isHabit {
+                    ctx.delete(t)
+                }
+            }
+        }
         try? ctx.save()
 
         let planIDs = ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? [])
             .filter { $0.modeID == build.id && !$0.done && !$0.repeats }.prefix(3).map { $0.id.uuidString }
         // Waiting Grok suggestions, so the cards show on the task sheet.
-        GrokLink.shared.suggestions = [
+        let review = try? JSONDecoder().decode(Suggestion.Payload.self, from: Data("""
+            {"headline":"Build got 9h, most of it after lunch","slipped":"Admin slipped Wednesday to Friday, and the car registration is 9 days old.","change_text":"Start Admin at 9 on weekdays","change":{"type":"auto_switch","payload":{"mode":"Admin","times":[{"time":"09:00","days":"weekdays"}]}}}
+            """.utf8))
+        GrokLink.shared.suggestions = (arg("-shotReview") == "1" && review != nil ? [
+            Suggestion(id: "shot-0", type: "week_review", payload: review!,
+                       note: "Twenty minutes first thing clears it before Work takes over.", from_label: "Grok", created_at: nil)] : []) + [
             Suggestion(id: "shot-1", type: "add_tasks",
                        payload: .init(mode: "Build", project: "Website", tasks: ["Write the FAQ", "Compress the hero image"]),
                        note: "Both are small, and the site goes live Friday.", from_label: "Grok", created_at: nil),
