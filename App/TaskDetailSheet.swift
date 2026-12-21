@@ -42,6 +42,10 @@ struct TaskDetailSheet: View {
                     dayPicker(selection: Binding(get: { task.repeatSet }, set: { task.repeatSet = $0; save() }))
                 }
 
+                if task.counted { counter }
+                if task.repeats { stats }
+
+                if !task.counted {
                 VStack(alignment: .leading, spacing: 0) {
                     (Text("Steps").fontWeight(.bold) + Text(of > 0 ? " · \(n) of \(of)" : "").foregroundColor(Color.mute))
                         .font(.footnote)
@@ -55,6 +59,7 @@ struct TaskDetailSheet: View {
                             .onSubmit(addStep)
                     }
                     .padding(.vertical, 12)
+                }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -88,7 +93,7 @@ struct TaskDetailSheet: View {
     private var chips: some View {
         HStack(spacing: 8) {
             Menu {
-                Button("Once") { task.repeatSet = []; customDays = false; save() }
+                Button("Once") { task.repeatSet = []; task.isHabit = false; task.target = 0; customDays = false; save() }
                 Button("Every day") { task.repeatSet = Set(1...7); customDays = false; save() }
                 Button("Weekdays") { task.repeatSet = [2, 3, 4, 5, 6]; customDays = false; save() }
                 Button("Weekends") { task.repeatSet = [1, 7]; customDays = false; save() }
@@ -97,19 +102,140 @@ struct TaskDetailSheet: View {
                 chip(task.repeats ? Weekday.label(task.repeatSet) : "Once", systemImage: "arrow.clockwise")
             }
             Menu {
+                Button { makeHabit(true) } label: {
+                    if task.isHabit { Label("Every mode", systemImage: "checkmark") } else { Text("Every mode (a habit)") }
+                }
+                Divider()
                 ForEach(modes) { m in
-                    Button(m.name) { task.modeID = m.id; task.projectID = nil; save() }
+                    Button { task.modeID = m.id; task.projectID = nil; makeHabit(false) } label: {
+                        if !task.isHabit && m.id == task.modeID { Label(m.name, systemImage: "checkmark") } else { Text(m.name) }
+                    }
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Circle().fill(tint).frame(width: 10, height: 10)
-                        .overlay(Circle().stroke(Color.mute.opacity(0.5), lineWidth: 1))
-                    Text(mode?.name ?? "Mode")
+                    if task.isHabit {
+                        Image(systemName: "circle.grid.2x2")
+                        Text("Every mode")
+                    } else {
+                        Circle().fill(tint).frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(Color.mute.opacity(0.5), lineWidth: 1))
+                        Text(mode?.name ?? "Mode")
+                    }
                 }
                 .modifier(ChipStyle())
             }
+            if task.repeats {
+                Menu {
+                    Button("Once a day") { task.target = 0; save() }
+                    ForEach([2, 3, 4, 5, 6, 8, 10, 12], id: \.self) { n in
+                        Button("\(n) a day") { task.target = n; save() }
+                    }
+                } label: {
+                    Text(task.counted ? "\(task.target) a day" : "Once a day").modifier(ChipStyle())
+                }
+            }
         }
         .font(.subheadline)
+    }
+
+    private func makeHabit(_ on: Bool) {
+        task.isHabit = on
+        // A habit comes back: default to every day.
+        if on && !task.repeats { task.repeatSet = Set(1...7) }
+        save()
+    }
+
+    // MARK: Habit: counter and record
+
+    private var counter: some View {
+        let c = task.count()
+        return HStack(spacing: 22) {
+            ZStack {
+                Circle().stroke(Color.line, lineWidth: 8)
+                Circle().trim(from: 0, to: min(Double(c) / Double(max(task.target, 1)), 1))
+                    .stroke(Color.ink, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                VStack(spacing: 0) {
+                    Text("\(c)").font(.system(size: 40, weight: .heavy)).tracking(-1.5).monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text("of \(task.target)").font(.footnote).foregroundStyle(Color.mute)
+                }
+            }
+            .frame(width: 124, height: 124)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(c) of \(task.target) today")
+            VStack(spacing: 10) {
+                Button {
+                    withAnimation(.snappy) { task.addCount(1); save() }
+                } label: {
+                    Text("+1").font(.title3.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .foregroundStyle(Color.paper)
+                        .background(Color.ink, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .sensoryFeedback(.impact(weight: .light), trigger: c)
+                .accessibilityLabel("Add one")
+                Button("Undo last") { withAnimation(.snappy) { task.addCount(-1); save() } }
+                    .font(.footnote)
+                    .foregroundStyle(Color.mute)
+                    .disabled(c == 0)
+            }
+        }
+    }
+
+    private var stats: some View {
+        let r = task.record()
+        let streak = task.streak()
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        // Four weeks, Monday first, ending this week.
+        let back = (Weekday.order.firstIndex(of: Weekday.of(today)) ?? 0)
+        let first = cal.date(byAdding: .day, value: -(21 + back), to: today)!
+        let days = (0..<28).compactMap { cal.date(byAdding: .day, value: $0, to: first) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                statCard(streak == 1 ? "1 day" : "\(streak) days", "in a row")
+                statCard("\(r.0) of \(r.1)", "days, last 4 weeks")
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 10) {
+                ForEach(Weekday.order, id: \.self) { d in
+                    Text(String(Weekday.short[d - 1].prefix(1))).font(.caption2).foregroundStyle(Color.mute)
+                }
+                ForEach(days, id: \.self) { d in dayDot(d, today: today) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Done \(r.0) of \(r.1) days in the last four weeks")
+        }
+    }
+
+    @ViewBuilder
+    private func dayDot(_ d: Date, today: Date) -> some View {
+        let started = d >= Calendar.current.startOfDay(for: task.createdAt)
+        if d > today || !started || !task.isDue(on: d) {
+            Circle().fill(Color.line).frame(width: 5, height: 5).frame(height: 22)
+        } else if task.wasDone(on: d) {
+            Circle().fill(Color.ink).frame(width: 22, height: 22)
+        } else if d == today {
+            let p = task.progress()
+            Circle().trim(from: 0, to: p.1 > 0 ? Double(p.0) / Double(p.1) : 0)
+                .stroke(Color.ink, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .background(Circle().stroke(Color.line, lineWidth: 2.4))
+                .frame(width: 20, height: 20)
+        } else {
+            Circle().stroke(Color.mute.opacity(0.45), lineWidth: 1.5).frame(width: 21, height: 21)
+        }
+    }
+
+    private func statCard(_ big: String, _ small: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(big).font(.system(size: 24, weight: .heavy)).tracking(-0.8)
+            Text(small).font(.footnote).foregroundStyle(Color.mute)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func chip(_ title: String, systemImage: String) -> some View {

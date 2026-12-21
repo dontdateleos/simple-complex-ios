@@ -93,6 +93,10 @@ final class TaskItem {
     var ticksJSON: String = "{}"
     /// Who added it, when it wasn't you (e.g. "Grok").
     var origin: String = ""
+    /// A habit shows in the strip on every mode instead of in one mode's list.
+    var isHabit: Bool = false
+    /// Times a day for a counted habit (8 glasses). 0 or 1 means a single tick.
+    var target: Int = 0
 
     init(modeID: UUID, projectID: UUID?, title: String, createdAt: Date = .now) {
         self.modeID = modeID

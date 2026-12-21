@@ -279,7 +279,7 @@ struct FocusView: View {
         let m = current
         let modeProjects = projects.filter { $0.modeID == m?.id }
         let today = Calendar.current.startOfDay(for: .now)
-        let inView = tasks.filter { $0.modeID == m?.id && (projectFilter == nil || $0.projectID == projectFilter) && $0.isDue() }
+        let inView = tasks.filter { $0.modeID == m?.id && (projectFilter == nil || $0.projectID == projectFilter) && $0.isDue() && !$0.isHabit }
         let visible = inView.filter { !$0.done || ($0.doneAt ?? .distantPast) >= today }
             .sorted { ($0.done ? 1 : 0, $0.createdAt) < ($1.done ? 1 : 0, $1.createdAt) }
         let cleared = inView.filter { $0.done && ($0.doneAt ?? .distantPast) >= today }.count
@@ -298,6 +298,8 @@ struct FocusView: View {
             RecapBanner { showTime = true }
 
             SuggestionCards()
+
+            HabitStrip()
 
             HStack(spacing: 8) {
                 if !modeProjects.isEmpty {

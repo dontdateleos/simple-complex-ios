@@ -50,8 +50,10 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         var steps: [NewStep] = []
         var note: String?
         var repeatDays: [String] = []
+        var habit = false
+        var timesADay = 0
 
-        enum Keys: String, CodingKey { case title, steps, note, `repeat` }
+        enum Keys: String, CodingKey { case title, steps, note, `repeat`, habit, times_a_day }
 
         init(from decoder: Decoder) throws {
             if let s = try? decoder.singleValueContainer().decode(String.self) { title = s; return }
@@ -61,11 +63,15 @@ struct Suggestion: Decodable, Identifiable, Hashable {
             note = try? c.decode(String.self, forKey: .note)
             if let one = try? c.decode(String.self, forKey: .repeat) { repeatDays = [one] }
             else { repeatDays = (try? c.decode([String].self, forKey: .repeat)) ?? [] }
+            habit = (try? c.decode(Bool.self, forKey: .habit)) ?? false
+            timesADay = (try? c.decode(Int.self, forKey: .times_a_day)) ?? 0
         }
 
         /// "Morning skincare — 4 steps · Every day"
         var summary: String {
             var extra: [String] = []
+            if habit { extra.append("habit") }
+            if timesADay > 1 { extra.append("\(timesADay) a day") }
             if !steps.isEmpty { extra.append(steps.count == 1 ? "1 step" : "\(steps.count) steps") }
             let days = Weekday.parse(repeatDays)
             if !days.isEmpty { extra.append(Weekday.label(days)) }
@@ -285,6 +291,11 @@ final class GrokLink {
                 }
                 t.note = String((item.note ?? "").prefix(1000))
                 t.repeatSet = Weekday.parse(item.repeatDays)
+                if item.habit {
+                    t.isHabit = true
+                    if t.repeatSet.isEmpty { t.repeatSet = Set(1...7) }
+                }
+                if item.timesADay > 1 && t.repeats { t.target = min(item.timesADay, 50) }
                 t.origin = s.sender
                 ctx.insert(t)
             }
@@ -464,6 +475,7 @@ final class GrokLink {
                     let last7 = (0..<7).compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
                     return ["id": t.id.uuidString, "title": t.title, "project": projName(t.projectID),
                             "repeat": Weekday.label(t.repeatSet), "done_today": t.done, "note": t.note,
+                            "habit": t.isHabit, "times_a_day": t.target, "count_today": t.count(), "streak_days": t.streak(),
                             "steps": t.steps.map { ["title": $0.title, "days": $0.days.map { Weekday.short[$0 - 1] }] },
                             "done_last_7_days": last7.filter { t.wasDone(on: $0) }.count,
                             "due_last_7_days": last7.filter { t.isDue(on: $0) && $0 >= cal.startOfDay(for: t.createdAt) }.count]
@@ -526,6 +538,7 @@ final class GrokLink {
           A task can also be an object with steps, a note and a repeat, for routines:
           {"mode":"Off","tasks":[{"title":"Evening skincare","repeat":"everyDay","steps":["Cleanser",{"title":"Retinol","days":["mon","wed","fri"]},"Moisturiser"],"note":"Pea-sized retinol."}]}
           repeat: everyDay, weekdays, weekends, or a list of days like ["mon","thu"]. Leave it out for a one-off task.
+          A habit shows on every mode, not in one list: add "habit":true, and "times_a_day":8 for a counted one (like water).
           To split a big task, add the smaller ones with "replaces":"<task id>"; the old one goes when I tap Split.
         - drop_task: {"task_id":"<id from sc_read>"}  (removes a task I'm clearly not going to do)
         - move_task: {"task_id":"<id from sc_read>","mode":"Admin","project":null}
@@ -540,7 +553,7 @@ final class GrokLink {
         For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
         Tasks with `open_days` of 3 or more are stuck: offer to split them into smaller steps or drop them, one suggestion each, never both for the same task.
-        `routines` shows how my repeating tasks are going (done vs due over the last 7 days). Mention a slipping routine rather than adding another.
+        `routines` shows how my repeating tasks and habits are going (done vs due over the last 7 days, streaks). When one slips, coach: suggest making it smaller (split it, fewer times a day) or dropping a step, never piling on more.
 
         ## See what I did with your suggestions
         POST \(base)/sc_suggestions

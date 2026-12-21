@@ -79,8 +79,64 @@ extension TaskItem {
     /// For routines: whether it was done on that day.
     func wasDone(on date: Date) -> Bool { ticks[Self.dayKey(date)]?.contains("done") == true }
 
-    /// (ticked, total) for today's steps.
+    var counted: Bool { target > 1 }
+
+    /// Today's count for a counted habit.
+    func count(on date: Date = .now) -> Int {
+        ticks[key(date)]?.first { $0.hasPrefix("count:") }.flatMap { Int($0.dropFirst(6)) } ?? 0
+    }
+
+    /// Add (or with -1, take back) one. Reaching the target ticks the habit.
+    func addCount(_ d: Int, on date: Date = .now) {
+        let c = max(0, count(on: date) + d)
+        writeCount(c, on: date)
+        if c >= target && !done { setDone(true, on: date, steps: false) }
+        if c < target && done { setDone(false, on: date, steps: false) }
+    }
+
+    private func writeCount(_ c: Int, on date: Date) {
+        var t = ticks, k = key(date), list = t[k] ?? []
+        list.removeAll { $0.hasPrefix("count:") }
+        if c > 0 { list.append("count:\(c)") }
+        t[k] = list
+        ticks = t
+    }
+
+    /// The pill's one-tap action: one more for a count, the next step for steps, else tick.
+    func logOne(on date: Date = .now) {
+        if counted { addCount(1, on: date); return }
+        if let next = steps(on: date).first(where: { !isTicked($0, on: date) }) { toggle(next, on: date); return }
+        setDone(!done, on: date)
+    }
+
+    /// Days in a row it was done, counting today only once it's done.
+    func streak(now: Date = .now) -> Int {
+        let cal = Calendar.current
+        var day = cal.startOfDay(for: now), run = 0
+        if !wasDone(on: day) { day = cal.date(byAdding: .day, value: -1, to: day)! }
+        let start = cal.startOfDay(for: createdAt)
+        for _ in 0..<62 {
+            if day < start { break }
+            if isDue(on: day) {
+                if wasDone(on: day) { run += 1 } else { break }
+            }
+            day = cal.date(byAdding: .day, value: -1, to: day)!
+        }
+        return run
+    }
+
+    /// (done, due) over the last `days` days, today included.
+    func record(days: Int = 28, now: Date = .now) -> (Int, Int) {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: createdAt)
+        let list = (0..<days).compactMap { cal.date(byAdding: .day, value: -$0, to: cal.startOfDay(for: now)) }
+            .filter { $0 >= start && isDue(on: $0) }
+        return (list.filter { wasDone(on: $0) }.count, list.count)
+    }
+
+    /// (done, total) for today: a count, or steps.
     func progress(on date: Date = .now) -> (Int, Int) {
+        if counted { return (min(count(on: date), target), target) }
         let s = steps(on: date)
         return (s.filter { isTicked($0, on: date) }.count, s.count)
     }
@@ -101,7 +157,11 @@ extension TaskItem {
         done = value
         doneAt = value ? date : nil
         var t = ticks, k = key(date), list = t[k] ?? []
-        if alsoSteps {
+        if counted && alsoSteps {
+            list.removeAll { $0.hasPrefix("count:") }
+            if value { list.append("count:\(target)") }
+        }
+        if alsoSteps && !counted {
             let ids = steps(on: date).map(\.id.uuidString)
             list.removeAll { ids.contains($0) }
             if value { list += ids }

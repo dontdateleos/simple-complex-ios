@@ -1,0 +1,91 @@
+import SwiftUI
+import SwiftData
+
+/// Habits on every mode: one pill each that fills as you go. Tap to log one (a glass, the next
+/// step, or a tick); hold to open it. Once all are done the row folds to a single line.
+struct HabitStrip: View {
+    @Environment(\.modelContext) private var ctx
+    @Query(filter: #Predicate<TaskItem> { $0.isHabit }, sort: \TaskItem.createdAt) private var habits: [TaskItem]
+    @State private var open: TaskItem?
+    @State private var expanded = false
+
+    var body: some View {
+        let today = habits.filter { $0.isDue() }
+        let done = today.filter(\.done).count
+        if !today.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                if done == today.count && !expanded {
+                    Button { withAnimation(.snappy) { expanded = true } } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Habits done").fontWeight(.semibold)
+                            Text("· \(done) of \(today.count)").foregroundStyle(Color.mute)
+                            Spacer()
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(Color.ink)
+                        .frame(minHeight: 40)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows your habits")
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(today) { h in pill(h) }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
+                }
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+            .padding(.bottom, 6)
+            .sheet(item: $open) { TaskDetailSheet(task: $0) }
+            .onChange(of: done == today.count) { _, all in if all { expanded = false } }
+            #if DEBUG
+            .onAppear { if Shots.screen == "habit" { open = today.first { $0.counted } } }
+            #endif
+        }
+    }
+
+    private func pill(_ h: TaskItem) -> some View {
+        let p = h.progress()
+        let fraction = h.done ? 1 : (p.1 > 0 ? Double(p.0) / Double(p.1) : 0)
+        let label = h.done ? nil : (p.1 > 0 ? "\(p.0)/\(p.1)" : nil)
+        return HStack(spacing: 6) {
+                Text(h.title).fontWeight(.semibold).lineLimit(1)
+                if let label { Text(label).foregroundStyle(Color.mute).monospacedDigit() }
+                if h.done { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
+            }
+            .font(.subheadline)
+            .foregroundStyle(h.done ? Color.paper : Color.ink)
+            .padding(.horizontal, 13)
+            .frame(height: 36)
+            .background {
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Color.card
+                        Color.mute.opacity(0.28).frame(width: g.size.width * fraction)
+                        if h.done { Color.ink }
+                    }
+                }
+            }
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.25)) { h.logOne(); try? ctx.save() } }
+        .onLongPressGesture(minimumDuration: 0.4) { open = h }
+        .sensoryFeedback(.impact(weight: .light), trigger: p.0)
+        .sensoryFeedback(.success, trigger: h.done) { _, new in new }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(h.title)
+        .accessibilityValue(h.done ? "done" : (p.1 > 0 ? "\(p.0) of \(p.1)" : "not done"))
+        .accessibilityHint(h.counted ? "Adds one" : "Logs it")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { h.logOne(); try? ctx.save() }
+        .accessibilityAction(named: "Open") { open = h }
+    }
+}

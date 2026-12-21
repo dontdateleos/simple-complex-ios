@@ -71,6 +71,7 @@ jobs:
           shot 6-off     -shots focus -shotMode Off
           shot 7-admin   -shots focus -shotMode Admin
           shot 8-detail  -shots detail -shotMode Off
+          shot 9-habit   -shots habit -shotMode Build
           ls -la shots
 
       - name: If the app is not running, say why

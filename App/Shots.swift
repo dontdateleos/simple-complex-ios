@@ -4,7 +4,8 @@ import SwiftData
 
 /// Screenshot mode, Debug builds only. Launching with `-shots <screen>` replaces the data with a
 /// made-up day and opens one screen, so `.github/workflows/shots.yml` can photograph the app on a
-/// simulator. Screens: focus, time, capture, modes, detail (opens the Evening skincare routine). Options: `-shotMode <mode name>` picks the mode
+/// simulator. Screens: focus, time, capture, modes, detail (opens the Evening skincare routine),
+/// habit (opens the Water habit). Options: `-shotMode <mode name>` picks the mode
 /// on show, `-shotRunning <minutes>` leaves the clock running for that long.
 @MainActor
 enum Shots {
@@ -58,24 +59,32 @@ enum Shots {
 
         // Two routines in Off, with a week of history.
         let cal0 = Calendar.current
-        func routine(_ title: String, _ steps: [TaskStep], note: String = "", missed: Set<Int>, tickedToday: Int) {
+        func routine(_ title: String, _ steps: [TaskStep], note: String = "", missed: Set<Int>, tickedToday: Int,
+                     habit: Bool = false, target: Int = 0, countToday: Int = 0, doneToday: Bool = false) {
             n += 1
             let t = TaskItem(modeID: off.id, projectID: nil, title: title,
                              createdAt: now.addingTimeInterval(TimeInterval(n * 60 - 20 * 86400)))
             t.steps = steps
             t.note = note
             t.repeatSet = Set(1...7)
+            t.isHabit = habit
+            t.target = target
             t.origin = title.hasPrefix("Evening") ? "Grok" : ""
-            for back in 1...8 where !missed.contains(back) {
+            for back in 1...27 where !missed.contains(back) {
                 t.setDone(true, on: cal0.date(byAdding: .day, value: -back, to: now)!)
             }
             t.done = false
             t.doneAt = nil
             for s in t.steps(on: now).prefix(tickedToday) { t.toggle(s, on: now) }
+            if countToday > 0 { t.addCount(countToday, on: now) }
+            if doneToday { t.setDone(true, on: now) }
             ctx.insert(t)
         }
         routine("Morning skincare", [TaskStep(title: "Cleanser"), TaskStep(title: "Vitamin C"), TaskStep(title: "Moisturiser"), TaskStep(title: "Sunscreen")],
-                missed: [3], tickedToday: 3)
+                missed: [3, 11, 17], tickedToday: 3, habit: true)
+        routine("Water", [], missed: [13, 18, 19, 25], tickedToday: 0, habit: true, target: 8, countToday: 5)
+        routine("Vitamins", [], missed: [6, 20], tickedToday: 0, habit: true, doneToday: true)
+        routine("Walk", [], missed: [2, 4, 9, 15], tickedToday: 0, habit: true)
         routine("Evening skincare", [TaskStep(title: "Oil cleanser"), TaskStep(title: "Gentle cleanser"),
                                      TaskStep(title: "Retinol", days: [2, 4, 6]), TaskStep(title: "Moisturiser"), TaskStep(title: "Lip balm")],
                 note: "Pea-sized retinol. Skip it if your skin feels irritated.", missed: [2, 5], tickedToday: 2)
