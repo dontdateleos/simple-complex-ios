@@ -44,7 +44,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project SimpleComplex.xcodeproj -scheme SimpleComplex -configuration Debug \
-            -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            -destination "id=$UDID" -derivedDataPath dd CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build 2>&1 \
             | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
 
@@ -71,6 +71,35 @@ jobs:
           shot 6-off     -shots focus -shotMode Off
           shot 7-admin   -shots focus -shotMode Admin
           ls -la shots
+
+      - name: If the app is not running, say why
+        if: always()
+        run: |
+          xcrun simctl spawn "$UDID" launchctl list | grep -i simplecomplex || echo "App process not found"
+          echo "---- crash reports"
+          ls -la ~/Library/Logs/DiagnosticReports/ 2>/dev/null | tail -20 || true
+          for f in ~/Library/Logs/DiagnosticReports/SimpleComplex*.ips; do
+            [ -f "$f" ] || continue
+            echo "==== $f"
+            python3 - "$f" <<'PY'
+          import json, sys
+          t = open(sys.argv[1]).read()
+          head, _, body = t.partition("\n")
+          try:
+              j = json.loads(body)
+          except Exception as e:
+              print(t[:6000]); sys.exit(0)
+          print(j.get("exception")); print(j.get("termination")); print(j.get("asi")); print(j.get("lastExceptionBacktrace", "")[:1] and "has lastExceptionBacktrace")
+          imgs = j.get("usedImages", [])
+          for th in j.get("threads", []):
+              if th.get("triggered"):
+                  for fr in th.get("frames", [])[:28]:
+                      print("  ", imgs[fr["imageIndex"]].get("name", "?") if fr.get("imageIndex", 0) < len(imgs) else "?", fr.get("symbol", ""), fr.get("sourceFile", ""), fr.get("sourceLine", ""))
+          PY
+            break
+          done
+          echo "---- app log"
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "SimpleComplex"' 2>/dev/null | tail -60 || true
 
       - uses: actions/upload-artifact@v4
         if: always()
