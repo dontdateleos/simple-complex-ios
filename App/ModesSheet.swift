@@ -101,7 +101,7 @@ private struct ModeEditor: View {
             Button {
                 ctx.insert(Project(modeID: mode.id, name: "New project", order: (projects.map(\.order).max() ?? -1) + 1))
                 try? ctx.save()
-            } label: { Label("Project", systemImage: "plus") }
+            } label: { Label("Project", systemImage: "plus").foregroundStyle(accent) }
 
             Picker("Daily target", selection: $mode.targetMinutes) {
                 Text("None").tag(0)
@@ -126,7 +126,7 @@ private struct ModeEditor: View {
                 mode.rules = r
                 try? ctx.save()
                 Clock.markPastFired(ctx)
-            } label: { Label("Auto-switch time", systemImage: "clock") }
+            } label: { Label("Auto-switch time", systemImage: "clock").foregroundStyle(accent) }
 
             Button("Delete mode", role: .destructive, action: delete)
         } header: {
@@ -135,8 +135,11 @@ private struct ModeEditor: View {
             if mode.targetMinutes == 0 { Text("With no target, the ring fills to your focus block.") }
         }
         // The mode's own colour for its buttons (ink for pale ones), never system blue.
-        .tint(Palette.isLight(mode.colorHex) ? Color.ink : Color(hex: mode.colorHex))
+        .tint(accent)
     }
+
+    // Form rows ignore the Section tint for plain buttons, so labels use this directly.
+    private var accent: Color { Palette.isLight(mode.colorHex) ? Color.ink : Color(hex: mode.colorHex) }
 
     private func timeBinding(_ i: Int) -> Binding<Date> {
         Binding {
