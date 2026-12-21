@@ -22,6 +22,11 @@ struct ModesSheet: View {
                 Section {
                     Button { addMode() } label: { Label("Add mode", systemImage: "plus") }
                 }
+                Section {
+                    NavigationLink { GrokPage() } label: { Label("Grok", systemImage: "sparkles") }
+                } footer: {
+                    Text("Let Grok read your tasks and time and suggest what's next.")
+                }
                 Section("Follow your iPhone Focus") {
                     Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → simple complex → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
                         .font(.subheadline)
