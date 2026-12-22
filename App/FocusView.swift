@@ -119,8 +119,10 @@ struct FocusView: View {
             openWrapIfAsked()
             Task { await GrokLink.shared.refresh() }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.viewID = nil; app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
+        .onChange(of: scenePhase) { old, phase in
+            // Back from the background: show the mode the clock is in again.
+            if phase == .active && old == .background { app.viewID = nil }
+            if phase == .active { app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
