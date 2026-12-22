@@ -60,22 +60,27 @@ private struct MorphCanvas: View, Animatable {
             let rect = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
             let p = symbol == nil ? 0 : min(max(progress, 0), 1)
             let blobR = side / 2 * pow(1 - p, 1.2)
-            let symSide = side * 0.72 * (0.7 + 0.3 * p)
-            let symRect = CGRect(x: rect.midX - symSide / 2, y: rect.midY - symSide / 2, width: symSide, height: symSide)
+            // The symbol sits in from the edge (the blob can hang off it), smaller, and fainter than the blob,
+            // so the name stays the loudest thing.
+            let symSide = side * 0.56 * (0.7 + 0.3 * p)
+            let centre = CGPoint(x: rect.midX - side * 0.2 * p, y: rect.midY + side * 0.04 * p)
+            let symRect = CGRect(x: centre.x - symSide / 2, y: centre.y - symSide / 2, width: symSide, height: symSide)
+            let ink = color.opacity(1 - 0.45 * p)
             let blob = RoughCircle(seed: 11, time: time).path(in: CGRect(x: rect.midX - blobR, y: rect.midY - blobR, width: blobR * 2, height: blobR * 2))
             let sym = symbol.map { SymbolShape(name: $0).path(in: symRect) } ?? Path()
 
             if crossfade {
                 ctx.fill(RoughCircle(seed: 11).path(in: rect), with: .color(color.opacity(1 - p)))
-                ctx.fill(SymbolShape(name: symbol ?? "").path(in: CGRect(x: rect.midX - side * 0.36, y: rect.midY - side * 0.36, width: side * 0.72, height: side * 0.72)), with: .color(color.opacity(p)))
+                let still = CGRect(x: rect.midX - side * 0.48, y: rect.midY - side * 0.24, width: side * 0.56, height: side * 0.56)
+                ctx.fill(SymbolShape(name: symbol ?? "").path(in: still), with: .color(color.opacity(0.55 * p)))
                 return
             }
             let melt = sin(.pi * p)
             if melt < 0.02 {
-                ctx.fill(p < 0.5 ? blob : sym, with: .color(color))
+                ctx.fill(p < 0.5 ? blob : sym, with: .color(ink))
                 return
             }
-            ctx.addFilter(.alphaThreshold(min: 0.5, color: color))
+            ctx.addFilter(.alphaThreshold(min: 0.5, color: ink))
             ctx.addFilter(.blur(radius: side * 0.035 * melt))
             ctx.drawLayer { layer in
                 if blobR > 0.5 { layer.fill(blob, with: .color(.black)) }
