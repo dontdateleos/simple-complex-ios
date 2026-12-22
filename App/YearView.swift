@@ -15,6 +15,10 @@ struct YearSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Each dot is a day, in the mode you spent most of it in.")
                         .foregroundStyle(Color.mute)
+                    // Screenshots only (`-shotShare 1`): show the share picture itself.
+                    if ProcessInfo.processInfo.arguments.contains("-shotShare"), let image {
+                        image.resizable().scaledToFit().shadow(color: .black.opacity(0.15), radius: 16, y: 8)
+                    }
                     YearCard(data: data, modes: modes)
                     HStack(spacing: 10) {
                         stat(data.on >= 3600 ? "\(Int(data.on / 3600).formatted())h" : fmt(data.on), "on this year")
@@ -61,14 +65,40 @@ struct YearSheet: View {
         .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    /// The card as a picture for sharing, light, with the year as a heading.
+    /// The card as a picture for sharing: a small poster, with tiny labels in the corners.
     @MainActor private func render() {
-        let card = VStack(alignment: .leading, spacing: 10) {
-            Text("\(data.year.formatted(.number.grouping(.never))) in dots").font(.title.weight(.heavy)).foregroundStyle(Color(hex: "#1D1C1A"))
+        let ink = Color(hex: "#1D1C1A"), mute = Color(hex: "#6F6A62")
+        let year = data.year.formatted(.number.grouping(.never))
+        let corner = Font.system(size: 9, weight: .medium, design: .monospaced)
+        let hours = data.on >= 3600 ? "\(Int(data.on / 3600).formatted())h" : fmt(data.on)
+        let top = data.topMode.flatMap { id in modes.first { $0.id == id }?.name }
+        let card = VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                Text("SIMPLE COMPLEX\nYEAR IN DOTS")
+                Spacer()
+                Text("\(year)\nJAN — DEC").multilineTextAlignment(.trailing)
+            }
+            .font(corner).foregroundStyle(ink)
+            Text(hours)
+                .font(.system(size: 72, weight: .heavy)).tracking(-3)
+                .foregroundStyle(ink)
+                .padding(.top, 34)
+            Text(top.map { "on, this year. Mostly \($0)." } ?? "on, this year.")
+                .font(.subheadline).foregroundStyle(mute)
             YearCard(data: data, modes: modes)
-            Text("simple complex").font(.footnote.weight(.semibold)).foregroundStyle(Color(hex: "#6F6A62"))
+                .padding(.top, 22)
+            HStack(alignment: .bottom) {
+                Text("\(data.tracked) DAYS TRACKED\n\(data.longest) DAY RUN")
+                Spacer()
+                Text(modes.map { $0.name.uppercased() }.joined(separator: " · "))
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 200, alignment: .trailing)
+            }
+            .font(corner).foregroundStyle(ink)
+            .padding(.top, 28)
         }
-        .padding(24)
+        .lineSpacing(2)
+        .padding(26)
         .frame(width: 420)
         .background(Color(hex: "#F5F1EA"))
         .environment(\.colorScheme, .light)

@@ -165,6 +165,12 @@ enum Clock {
         return out
     }
 
+    /// Which block of the day the running one is in its mode: 1 for the first, counting earlier stints of 5 minutes or more.
+    static func blockNumber(_ ctx: ModelContext) -> Int {
+        guard let m = activeModeID, runningSince != nil else { return 0 }
+        return spans(on: .now, ctx).filter { $0.modeID == m && !$0.live && $0.duration >= 300 }.count + 1
+    }
+
     static func totals(on day: Date, _ ctx: ModelContext) -> [UUID: TimeInterval] {
         spans(on: day, ctx).reduce(into: [:]) { $0[$1.modeID, default: 0] += $1.duration }
     }

@@ -195,10 +195,13 @@ struct FocusView: View {
 
                     // Rest has no target to hit, so no bar.
                     if !rest {
-                        progressBar(value: running ? elapsed / block : todayHere / goal, done: hit && !running, on: on, behind: flood(shownHex ?? hex, tl.date))
-                            .padding(.top, 12)
+                        // While running, the block's ticks are in the pill; stopped, the bar shows today's goal.
+                        if !running {
+                            progressBar(value: todayHere / goal, done: hit, on: on, behind: flood(shownHex ?? hex, tl.date))
+                                .padding(.top, 12)
+                        }
                         progressLabel(running: running, elapsed: elapsed, block: block, today: todayHere, goal: goal)
-                            .padding(.top, 6)
+                            .padding(.top, running ? 10 : 6)
                     }
 
                     dots(totals: totals, on: on)
@@ -302,16 +305,30 @@ struct FocusView: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Text(running && elapsed > block ? "+\(fmt(elapsed - block)) over" : "of").opacity(0.85)
+                    if running && elapsed <= block {
+                        // The block in quarters, filling as it goes.
+                        HStack(spacing: 3) {
+                            ForEach(0..<4, id: \.self) { i in
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(on)
+                                    .opacity(Double(i) < (elapsed / block * 4).rounded(.down) ? 1 : 0.3)
+                                    .frame(width: 7, height: 15)
+                            }
+                        }
+                        .padding(.trailing, 2)
+                        .accessibilityHidden(true)
+                    } else {
+                        Text(running ? "+\(fmt(elapsed - block)) over" : "of").opacity(0.85)
+                    }
                     Text(app.block == 120 ? "2h" : "\(app.block)m").fontWeight(.semibold)
-                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                    if !running { Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)) }
                 }
                 .font(.subheadline)
                 .padding(.horizontal, 14)
                 .frame(height: 40)
                 .background(on.opacity(0.15), in: Capsule())
             }
-            .accessibilityLabel("Focus block length")
+            .accessibilityLabel(running && elapsed <= block ? "Block length, \(fmt(block)). \(fmt(max(block - elapsed, 0))) left" : "Focus block length")
             }
             Button { toggle() } label: {
                 Image(systemName: running ? "pause.fill" : "play")
@@ -326,14 +343,18 @@ struct FocusView: View {
 
     /// Says what the bar measures: the running block, or today's goal while stopped.
     private func progressLabel(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, goal: TimeInterval) -> some View {
-        HStack {
-            Text(running ? "This block" : "Today's goal")
+        let n = running ? Clock.blockNumber(ctx) : 0
+        let left = block - elapsed
+        return HStack {
+            Text(running ? String(format: "Block %02d", max(n, 1)) : "Today's goal")
             Spacer()
-            Text(running ? "\(fmt(elapsed)) of \(fmt(block))" : "\(today < 60 ? "0m" : fmt(today)) of \(fmt(goal))" + (today >= goal ? " · done" : ""))
+            Text(running ? (left >= 0 ? "\(fmt(max(left, 60))) left" : "\(fmt(-left)) over") : "\(today < 60 ? "0m" : fmt(today)) of \(fmt(goal))" + (today >= goal ? " · done" : ""))
                 .monospacedDigit()
         }
-        .font(.caption)
-        .opacity(0.78)
+        .font(.caption2.weight(.semibold))
+        .tracking(2.5)
+        .textCase(.uppercase)
+        .opacity(0.8)
     }
 
     /// The bar; once today's goal is met it ends in a tick.

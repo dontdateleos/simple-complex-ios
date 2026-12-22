@@ -81,6 +81,7 @@ jobs:
           shot 16-review -shots focus -shotMode Build -shotReview 1
           shot 17-wrap   -shots wrap -shotMode Admin -shotEvening 1
           shot 18-browse -shots focus -shotMode Build -shotRunning 42 -shotView Admin
+          shot 19-share  -shots year -shotMode Build -shotShare 1
           # The same screens in dark mode.
           xcrun simctl ui "$UDID" appearance dark
           sleep 2

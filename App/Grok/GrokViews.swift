@@ -136,17 +136,63 @@ struct SuggestionCards: View {
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
     @State private var expanded: Set<String> = []
+    @State private var front = 0
+    @State private var drag: CGFloat = 0
 
+    /// One card at a time, with the rest stacked behind it. Swipe for the next.
     var body: some View {
-        if !link.suggestions.isEmpty {
-            VStack(spacing: 8) {
-                ForEach(link.suggestions) { s in
+        // The Sunday review goes on top.
+        let all = link.suggestions.filter { $0.type == "week_review" } + link.suggestions.filter { $0.type != "week_review" }
+        if !all.isEmpty {
+            let i = min(front, all.count - 1)
+            let s = all[i]
+            VStack(alignment: .leading, spacing: 8) {
+                if all.count > 1 {
+                    HStack {
+                        Text("\(s.sender) · swipe for more")
+                        Spacer()
+                        Text("\(i + 1) / \(all.count)").monospacedDigit()
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .tracking(2.5)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.mute)
+                    .padding(.horizontal, 6)
+                }
+                Group {
                     if s.type == "week_review" { WeekReviewCard(s: s) { decide(s, add: $0) } }
                     else if expanded.contains(s.id) { card(s) } else { line(s) }
                 }
+                .id(s.id)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)), removal: .opacity))
+                .background(alignment: .bottom) {
+                    // The cards behind peek out underneath.
+                    ZStack(alignment: .bottom) {
+                        ForEach(0..<min(all.count - 1, 2), id: \.self) { k in
+                            RoundedRectangle(cornerRadius: 22)
+                                .fill(Color.card.opacity(k == 0 ? 0.75 : 0.45))
+                                .padding(.horizontal, CGFloat(k + 1) * 10)
+                                .offset(y: CGFloat(k + 1) * 6)
+                        }
+                    }
+                }
+                .offset(x: drag)
+                .rotationEffect(.degrees(Double(drag) / 40), anchor: .bottom)
+                .padding(.bottom, all.count > 1 ? CGFloat(min(all.count - 1, 2)) * 6 : 0)
+                .gesture(all.count > 1 ? DragGesture(minimumDistance: 20)
+                    .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) { drag = v.translation.width } }
+                    .onEnded { v in
+                        let flip = abs(v.translation.width) > 60
+                        withAnimation(.snappy) {
+                            drag = 0
+                            if flip { front = (i + (v.translation.width < 0 ? 1 : all.count - 1)) % all.count }
+                        }
+                    } : nil)
+                .accessibilityAction(named: "Next suggestion") { withAnimation(.snappy) { front = (i + 1) % all.count } }
             }
             .padding(.top, 10)
-            .animation(.easeOut(duration: 0.2), value: link.suggestions)
+            .sensoryFeedback(.selection, trigger: front)
+            .animation(.easeOut(duration: 0.2), value: all)
         }
     }
 
