@@ -147,12 +147,10 @@ struct SuggestionCards: View {
             let i = min(front, all.count - 1)
             let s = all[i]
             VStack(alignment: .leading, spacing: 8) {
-                if all.count > 1 {
-                    HStack {
-                        Text(s.sender)
-                        Spacer()
-                        Text("\(i + 1) / \(all.count)").monospacedDigit()
-                    }
+                // The head says it's Grok, so only another AI needs naming.
+                let label = [all.count > 1 ? "\(i + 1) / \(all.count)" : nil, s.sender == "Grok" ? nil : s.sender].compactMap { $0 }
+                if !label.isEmpty {
+                    Text(label.joined(separator: " · ")).monospacedDigit()
                     .font(.caption2.weight(.semibold))
                     .tracking(2.5)
                     .textCase(.uppercase)
@@ -212,7 +210,7 @@ struct SuggestionCards: View {
                     if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex {
                         RoughCircle().fill(Color(hex: c)).frame(width: 12, height: 12)
                     }
-                    (Text("\(s.sender): ").foregroundColor(Color.mute) + Text(link.describe(s, ctx)).foregroundColor(Color.ink))
+                    Text(link.describe(s, ctx)).foregroundStyle(Color.ink)
                         .font(.subheadline)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -220,6 +218,7 @@ struct SuggestionCards: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(s.sender) suggests: \(link.describe(s, ctx))")
             .accessibilityHint("Shows the detail")
             Button(s.actionLabel) { decide(s, add: true) }
                 .font(.subheadline.weight(.semibold))
@@ -235,19 +234,17 @@ struct SuggestionCards: View {
     private func card(_ s: Suggestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.snappy) { _ = expanded.remove(s.id) } } label: {
-                HStack {
-                    Text("\(s.sender) suggests").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
-                    Spacer()
+                HStack(spacing: 8) {
+                    if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { RoughCircle().fill(Color(hex: c)).frame(width: 14, height: 14) }
+                    Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
                     Image(systemName: "chevron.up").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Fold")
-            HStack(spacing: 8) {
-                if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { RoughCircle().fill(Color(hex: c)).frame(width: 14, height: 14) }
-                Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
-            }
+            .accessibilityLabel("\(s.sender) suggests: \(link.describe(s, ctx))")
+            .accessibilityHint("Folds the detail")
             let lines = link.lines(s, ctx)
             // One plain task is already in the title; show it again only if it has steps or repeats, or splits another.
             let single = s.type == "add_tasks" && lines.count == 1 && s.payload.replaces == nil && lines[0] == s.payload.tasks?.first?.title
@@ -302,7 +299,6 @@ struct WeekReviewCard: View {
         let week = Self.week(ctx)
         let top = max(week.values.map { $0.reduce(0, +) }.max() ?? 1, 1)
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(s.sender) · your week").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
             Text(p.headline ?? "Your week").font(.title3.weight(.heavy)).foregroundStyle(Color.ink)
 
             VStack(spacing: 6) {
@@ -319,7 +315,8 @@ struct WeekReviewCard: View {
                                     .opacity(days[i] > 0 ? 1 : 0.25)
                             }
                         }
-                        Text(fmt(days.reduce(0, +))).font(.caption.weight(.semibold)).monospacedDigit().frame(width: 46, alignment: .trailing)
+                        Text(fmt(days.reduce(0, +))).font(.caption.weight(.semibold)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.8).frame(width: 62, alignment: .trailing)
                     }
                 }
             }

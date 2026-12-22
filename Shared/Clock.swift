@@ -143,7 +143,7 @@ enum Clock {
         let context = ctx ?? ModelContext(Store.container)
         let mode = Store.mode(activeModeID, context)
         let next = mode.flatMap { m in runningSince.flatMap { suggestedNext(after: m.id, at: $0.addingTimeInterval(TimeInterval(blockMinutes * 60)), context) } }
-        LiveActivity.sync(mode: mode, since: runningSince, block: blockMinutes, next: next,
+        LiveActivity.sync(mode: mode, since: runningSince, block: blockMinutes, number: blockNumber(context), next: next,
                           askAt: stillCheckpoint(context), stopAt: stopPoint)
     }
 
@@ -258,6 +258,10 @@ struct ClockAttributes: ActivityAttributes {
         var nextHex: String? = nil
         /// For "Still in Build?": where Stop would end the clock.
         var stopAt: Date? = nil
+        /// The mode's symbol, the next mode's, and which block of the day this is.
+        var symbol: String? = nil
+        var nextSymbol: String? = nil
+        var blockNumber: Int? = nil
 
         var blockEnd: Date { start.addingTimeInterval(TimeInterval(blockMinutes * 60)) }
     }
@@ -267,10 +271,11 @@ struct ClockAttributes: ActivityAttributes {
 
 @MainActor
 enum LiveActivity {
-    static func sync(mode: Mode?, since: Date?, block: Int, next: Mode? = nil, askAt: Date? = nil, stopAt: Date? = nil) {
+    static func sync(mode: Mode?, since: Date?, block: Int, number: Int? = nil, next: Mode? = nil, askAt: Date? = nil, stopAt: Date? = nil) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let name = mode?.name, hex = mode?.colorHex
         let nextID = next?.id, nextName = next?.name, nextHex = next?.colorHex
+        let symbol = mode?.shownSymbol, nextSymbol = next?.shownSymbol
         Task {
             let current = Activity<ClockAttributes>.activities
             guard let since, let name, let hex else {
@@ -278,7 +283,8 @@ enum LiveActivity {
                 return
             }
             let state = ClockAttributes.ContentState(start: since, blockMinutes: block,
-                                                     nextID: nextID, nextName: nextName, nextHex: nextHex, stopAt: stopAt)
+                                                     nextID: nextID, nextName: nextName, nextHex: nextHex, stopAt: stopAt,
+                                                     symbol: symbol, nextSymbol: nextSymbol, blockNumber: number)
             if let a = current.first, a.attributes.modeName == name {
                 await a.update(ActivityContent(state: state, staleDate: askAt))
                 return

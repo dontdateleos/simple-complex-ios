@@ -10,6 +10,9 @@ struct SimpleComplexApp: App {
         WindowGroup {
             FocusView()
                 .environment(app)
+                #if DEBUG
+                .overlay { if Shots.screen == "glance" { GlanceGallery() } }
+                #endif
         }
         .modelContainer(Store.container)
     }

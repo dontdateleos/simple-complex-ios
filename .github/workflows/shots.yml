@@ -83,6 +83,8 @@ jobs:
           shot 18-browse -shots focus -shotMode Build -shotRunning 42 -shotView Admin
           shot 19-share  -shots year -shotMode Build -shotShare 1
           shot 20-signoff -shots modes -shotMode Build -shotSignOff 1
+          shot 21-glance -shots glance -shotMode Build -shotRunning 42
+          shot 22-glance -shots glance -shotMode Admin -shotRunning 12
           # The same screens in dark mode.
           xcrun simctl ui "$UDID" appearance dark
           sleep 2
@@ -100,6 +102,20 @@ jobs:
           shot d16-review -shots focus -shotMode Build -shotReview 1
           shot d20-signoff -shots modes -shotMode Build -shotSignOff 1
           ls -la shots
+
+      - name: Photograph the watch app
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          WAPP=$(find dd/Build/Products -maxdepth 2 -path "*watchsimulator*" -name "SimpleComplexWatch.app" | head -1)
+          W=$(xcrun simctl list devices available | grep -E "Apple Watch" | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          echo "watch: $W app: $WAPP"
+          xcrun simctl boot "$W"
+          xcrun simctl bootstatus "$W" -b
+          xcrun simctl install "$W" "$WAPP"
+          xcrun simctl launch "$W" com.jordandf.simplecomplex.watchkitapp -shotWatch 1
+          sleep 10
+          xcrun simctl io "$W" screenshot shots/w1-watch.png
 
       - name: If the app is not running, say why
         if: always()

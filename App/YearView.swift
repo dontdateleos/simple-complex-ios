@@ -79,20 +79,33 @@ struct YearSheet: View {
                 Text("\(year)\nJAN — DEC").multilineTextAlignment(.trailing)
             }
             .font(corner).foregroundStyle(ink)
-            Text(hours)
-                .font(.system(size: 72, weight: .heavy)).tracking(-3)
-                .foregroundStyle(ink)
-                .padding(.top, 34)
-            Text(top.map { "on, this year. Mostly \($0)." } ?? "on, this year.")
-                .font(.subheadline).foregroundStyle(mute)
-            YearCard(data: data, modes: modes)
-                .padding(.top, 22)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(hours)
+                    .font(.system(size: 72, weight: .heavy)).tracking(-3)
+                    .foregroundStyle(ink)
+                    .lineLimit(1).fixedSize()
+                Text(top.map { "on, this year.\nMostly \($0)." } ?? "on, this year.")
+                    .font(.subheadline).foregroundStyle(mute)
+            }
+            .padding(.top, 30)
+            YearPrint(data: data, modes: modes)
+                .padding(.top, 20)
             HStack(alignment: .bottom) {
                 Text("\(data.tracked) DAYS TRACKED\n\(data.longest) DAY RUN")
                 Spacer()
-                Text(modes.map { $0.name.uppercased() }.joined(separator: " · "))
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 200, alignment: .trailing)
+                // The key to the colours, two to a line.
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+                    ForEach(Array(stride(from: 0, to: modes.count, by: 2)), id: \.self) { i in
+                        GridRow {
+                            ForEach(modes[i..<min(i + 2, modes.count)]) { m in
+                                HStack(spacing: 5) {
+                                    RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 8, height: 8)
+                                    Text(m.name.uppercased()).lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .font(corner).foregroundStyle(ink)
             .padding(.top, 28)
@@ -198,5 +211,30 @@ struct YearCard: View {
         .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(data.tracked) days tracked this year")
+    }
+}
+
+/// Every day of the year in reading order, printed straight on the paper. For the share picture.
+struct YearPrint: View {
+    let data: YearData
+    let modes: [Mode]
+    /// 25 across leaves a decent last row for 365 or 366 days; 28 would strand one dot on its own.
+    private let across = 25
+
+    var body: some View {
+        let colours = Dictionary(uniqueKeysWithValues: modes.map { ($0.id, Color(hex: $0.colorHex)) })
+        VStack(spacing: 2.5) {
+            ForEach(Array(stride(from: 0, to: data.days.count, by: across)), id: \.self) { start in
+                HStack(spacing: 2.5) {
+                    ForEach(start..<(start + across), id: \.self) { i in
+                        let mode = i < data.days.count ? data.days[i] : nil
+                        RoughCircle(seed: i)
+                            .fill(mode.map { colours[$0] ?? Color(hex: "#6F6A62") } ?? Color(hex: "#DFD9CD"))
+                            .aspectRatio(1, contentMode: .fit)
+                            .opacity(i < data.days.count ? 1 : 0)
+                    }
+                }
+            }
+        }
     }
 }

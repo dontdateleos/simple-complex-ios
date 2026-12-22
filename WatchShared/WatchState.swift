@@ -9,6 +9,8 @@ struct WatchState: Codable, Equatable {
         var hex: String
         /// Today's ring, 0…1, toward the mode's target or the block.
         var progress: Double
+        /// Drawn in the dot. Missing from an older phone app, so optional.
+        var symbol: String? = nil
     }
     struct Stretch: Codable, Equatable {
         var hex: String
@@ -46,6 +48,15 @@ extension Color {
         if s.hasPrefix("#") { s.removeFirst() }
         let v = UInt64(s, radix: 16) ?? 0
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+
+    /// Ink or white, whichever reads on this mode colour.
+    init(watchOn hex: String) {
+        var s = hex
+        if s.hasPrefix("#") { s.removeFirst() }
+        let v = UInt64(s, radix: 16) ?? 0
+        let lum = 0.299 * Double((v >> 16) & 0xFF) + 0.587 * Double((v >> 8) & 0xFF) + 0.114 * Double(v & 0xFF)
+        self = lum > 160 ? Color(watchHex: "#1D1C1A") : .white
     }
 
     /// Dark mode colours vanish on a black watch face; lift them a little.
