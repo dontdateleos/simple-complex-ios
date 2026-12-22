@@ -18,6 +18,8 @@ enum Shots {
     static var screen: String? { arg("-shots") }
     /// `-shotEvening 1`: pretend the day has ended (calmer colour, the wrap link).
     static var evening: Bool { arg("-shotEvening") == "1" }
+    /// `-shotView <mode name>`: look at this mode while the clock runs in `-shotMode`.
+    static var view: String? { arg("-shotView")?.lowercased() }
 
     static func seed(_ ctx: ModelContext) {
         try? ctx.delete(model: TaskItem.self)

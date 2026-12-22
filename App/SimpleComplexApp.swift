@@ -24,8 +24,15 @@ final class AppModel {
     var runningSince: Date? = Clock.runningSince
     var block: Int = Clock.blockMinutes
     var toast: String?
+    /// The mode you're looking at, when it isn't the one the clock is running in. Browsing never moves the clock.
+    var viewID: UUID?
+
+    /// The mode on screen.
+    var shownID: UUID? { viewID ?? activeID }
 
     func refresh() {
+        // When the clock's mode changes (play, a calendar event, a place), the screen follows it.
+        if Clock.activeModeID != activeID { viewID = nil }
         activeID = Clock.activeModeID
         runningSince = Clock.runningSince
         block = Clock.blockMinutes

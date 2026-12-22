@@ -37,7 +37,12 @@ struct FocusView: View {
 
     private let autoTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
-    private var current: Mode? { modes.first { $0.id == app.activeID } ?? modes.first }
+    private var current: Mode? { modes.first { $0.id == app.shownID } ?? modes.first }
+    /// The clock's mode, when it's running somewhere other than the mode on screen.
+    private var runningElsewhere: Mode? {
+        guard app.runningSince != nil, let id = app.activeID, id != current?.id else { return nil }
+        return modes.first { $0.id == id }
+    }
 
     var body: some View {
         let hex = current?.colorHex ?? "#2626D1"
@@ -94,6 +99,7 @@ struct FocusView: View {
             if let screen = Shots.screen {
                 Shots.seed(ctx)
                 app.refresh()
+                if let v = Shots.view { app.viewID = Store.modes(ctx).first { $0.name.lowercased() == v }?.id }
                 showTime = screen == "time"
                 showCapture = screen == "capture"
                 showModes = screen == "modes"
@@ -114,7 +120,7 @@ struct FocusView: View {
             Task { await GrokLink.shared.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
+            if phase == .active { app.viewID = nil; app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
@@ -125,7 +131,8 @@ struct FocusView: View {
         .onReceive(NotificationCenter.default.publisher(for: DayWrap.openNotice)) { _ in openWrapIfAsked() }
         .onChange(of: hex) { old, new in pour(from: old, to: new) }
         .onOpenURL { handle($0) }
-        .onChange(of: app.activeID) { _, _ in projectFilter = nil; Nudges.scheduleBlock(ctx) }
+        .onChange(of: app.activeID) { _, _ in Nudges.scheduleBlock(ctx) }
+        .onChange(of: app.shownID) { _, _ in projectFilter = nil }
         .onChange(of: app.runningSince) { _, since in
             if since != nil && Nudges.blockNudge && !Store.defaults.bool(forKey: "nudge.asked") {
                 Store.defaults.set(true, forKey: "nudge.asked")
@@ -145,7 +152,8 @@ struct FocusView: View {
         let rest = current?.isRest == true
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             let totals = Clock.totals(on: tl.date, ctx)
-            let running = app.runningSince != nil
+            // "Running" here means running in the mode on screen; browsing another mode shows its day, stopped.
+            let running = app.runningSince != nil && runningElsewhere == nil
             let elapsed = app.runningSince.map { tl.date.timeIntervalSince($0) } ?? 0
             let block = TimeInterval(app.block * 60)
             let todayHere = current.map { totals[$0.id] ?? 0 } ?? 0
@@ -266,7 +274,24 @@ struct FocusView: View {
                 .accessibilityElement(children: .combine)
             }
             Spacer(minLength: 8)
-            if !rest {
+            if let other = runningElsewhere, let since = app.runningSince {
+                // Browsing: the clock keeps going in its own mode. Tap to go back to it.
+                Button { app.viewID = nil } label: {
+                    HStack(spacing: 6) {
+                        Circle().fill(Color(hex: other.colorHex)).frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(on.opacity(0.5), lineWidth: 1.5))
+                        Text(other.name).fontWeight(.semibold)
+                        Text(since, style: .timer).monospacedDigit().opacity(0.85)
+                    }
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    .background(on.opacity(0.15), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clock running in \(other.name). Go back to it")
+            } else if !rest {
             Menu {
                 ForEach([25, 45, 60, 90, 120], id: \.self) { m in
                     Button(m == 120 ? "2h" : "\(m)m") { Clock.blockMinutes = m; app.refresh(); Nudges.scheduleBlock(ctx) }
@@ -290,7 +315,7 @@ struct FocusView: View {
                     .frame(width: 40, height: 40)
                     .background(on.opacity(0.15), in: Circle())
             }
-            .accessibilityLabel(running ? "Pause the clock" : "Start the clock")
+            .accessibilityLabel(running ? "Pause the clock" : runningElsewhere != nil ? "Switch the clock to \(current?.name ?? "this mode")" : "Start the clock")
             .sensoryFeedback(.impact(weight: .medium), trigger: running)
         }
     }
@@ -565,8 +590,27 @@ struct FocusView: View {
         Clock.changed(ctx)
     }
 
-    private func select(_ m: Mode) { Clock.select(m.id, ctx); app.refresh() }
-    private func toggle() { if app.activeID == nil, let m = current { Clock.activeModeID = m.id }; Clock.toggle(ctx); app.refresh() }
+    /// Tapping a dot: stopped, it picks the mode; running, it only looks, and the clock stays where it is.
+    private func select(_ m: Mode) {
+        if app.runningSince != nil {
+            app.viewID = m.id == app.activeID ? nil : m.id
+        } else {
+            Clock.select(m.id, ctx)
+            app.refresh()
+        }
+    }
+
+    /// Play: start here, or, when the clock is running in another mode, move it here.
+    private func toggle() {
+        if runningElsewhere != nil, let m = current {
+            Clock.start(m.id, ctx)
+        } else {
+            // Stopped: play starts the mode on screen.
+            if app.runningSince == nil, let m = current { Clock.activeModeID = m.id; app.viewID = nil }
+            Clock.toggle(ctx)
+        }
+        app.refresh()
+    }
 
     private func step(_ d: Int) {
         guard let cur = current, let i = modes.firstIndex(where: { $0.id == cur.id }), !modes.isEmpty else { return }
