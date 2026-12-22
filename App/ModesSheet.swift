@@ -10,6 +10,7 @@ struct ModesSheet: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { scroll in
             List {
                 Section {
                     Text("Each mode gets its own colour, task list and projects. Switching mode moves the clock with you.")
@@ -47,6 +48,17 @@ struct ModesSheet: View {
                     Text("To do it the other way round, make a shortcut that runs Set Focus and then this app's Start Mode action. Ask Siri for it, or put it on your Action button.")
                         .font(.subheadline).foregroundStyle(Color.mute)
                 }
+                StudioSignOff()
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .id("signoff")
+            }
+            .onAppear {
+                // Screenshots only: open at the bottom.
+                if ProcessInfo.processInfo.arguments.contains("-shotSignOff") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { scroll.scrollTo("signoff", anchor: .bottom) }
+                }
+            }
             }
             .scrollContentBackground(.hidden)
             .background(Color.paper)

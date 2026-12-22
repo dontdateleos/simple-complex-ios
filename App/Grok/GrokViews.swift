@@ -149,7 +149,7 @@ struct SuggestionCards: View {
             VStack(alignment: .leading, spacing: 8) {
                 if all.count > 1 {
                     HStack {
-                        Text("\(s.sender) · swipe for more")
+                        Text(s.sender)
                         Spacer()
                         Text("\(i + 1) / \(all.count)").monospacedDigit()
                     }
@@ -176,6 +176,14 @@ struct SuggestionCards: View {
                         }
                     }
                 }
+                .background(alignment: .topTrailing) {
+                    // Grok peeks up from behind its card; the card hides the rest of it.
+                    HeadView(kind: .cloud, color: Heads.orange)
+                        .frame(width: 64, height: 64)
+                        .offset(x: -64, y: -40)
+                        .id(s.id)
+                        .transition(.offset(y: 40))
+                }
                 .offset(x: drag)
                 .rotationEffect(.degrees(Double(drag) / 40), anchor: .bottom)
                 .padding(.bottom, all.count > 1 ? CGFloat(min(all.count - 1, 2)) * 6 : 0)
@@ -190,7 +198,7 @@ struct SuggestionCards: View {
                     } : nil)
                 .accessibilityAction(named: "Next suggestion") { withAnimation(.snappy) { front = (i + 1) % all.count } }
             }
-            .padding(.top, 10)
+            .padding(.top, 34)
             .sensoryFeedback(.selection, trigger: front)
             .animation(.easeOut(duration: 0.2), value: all)
         }
