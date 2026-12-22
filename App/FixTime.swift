@@ -90,8 +90,8 @@ struct TimeEditSheet: View {
                         ForEach(modes) { m in
                             Button { mode = m.id } label: {
                                 HStack(spacing: 6) {
-                                    Circle().fill(Color(hex: m.colorHex)).frame(width: 10, height: 10)
-                                        .overlay(Circle().stroke(Color.line))
+                                    RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 10, height: 10)
+                                        .overlay(RoughCircle().stroke(Color.line))
                                     Text(m.name)
                                 }
                                 .font(.subheadline.weight(.semibold))
@@ -216,11 +216,11 @@ struct RangeHandles: View {
     }
 
     private func handle(at px: CGFloat, move: @escaping (CGFloat) -> Void) -> some View {
-        Circle().fill(Color.paper)
-            .overlay(Circle().stroke(Color.ink, lineWidth: 2.5))
+        RoughCircle().fill(Color.paper)
+            .overlay(RoughCircle().stroke(Color.ink, lineWidth: 2.5))
             .frame(width: 32, height: 32)
             .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-            .contentShape(Circle().inset(by: -10))
+            .contentShape(RoughCircle().inset(by: -10))
             .offset(x: px - 16)
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("range")).onChanged { v in move(v.location.x) })
             .accessibilityElement()

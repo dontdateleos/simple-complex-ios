@@ -135,7 +135,7 @@ struct CurrentModeView: View {
                     Image(systemName: entry.runningSince == nil ? "play" : "pause.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .frame(width: 36, height: 36)
-                        .background(on.opacity(0.18), in: Circle())
+                        .background(on.opacity(0.18), in: RoughCircle())
                 }
                 .buttonStyle(.plain)
             }
@@ -145,10 +145,10 @@ struct CurrentModeView: View {
 
     private func ring(_ m: ModeSnapshot, size: CGFloat, on: Color) -> some View {
         ZStack {
-            Circle().stroke(on.opacity(0.25), lineWidth: 2.5)
-            Circle().trim(from: 0, to: m.progress).stroke(on, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
-            Circle().fill(Color(hex: m.hex)).padding(size * 0.18)
-                .overlay(Circle().stroke(on.opacity(0.4), lineWidth: 1.5).padding(size * 0.18))
+            RoughCircle(seed: m.id.seed, line: 0).rotation(.degrees(-90)).stroke(on.opacity(0.25), lineWidth: 2.5)
+            RoughCircle(seed: m.id.seed, line: 0).trim(from: 0, to: m.progress).stroke(on, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+            RoughCircle().fill(Color(hex: m.hex)).padding(size * 0.18)
+                .overlay(RoughCircle().stroke(on.opacity(0.4), lineWidth: 1.5).padding(size * 0.18))
         }
         .frame(width: size, height: size)
     }
@@ -182,8 +182,8 @@ private struct SwitchButton: View {
         if let id = state.nextID, let name = state.nextName {
             Button(intent: StartModeIntent(mode: ModeEntity(id: id, name: name, colorHex: state.nextHex ?? "#2626D1"))) {
                 HStack(spacing: 6) {
-                    Circle().fill(Color(hex: state.nextHex ?? "#2626D1")).frame(width: 12, height: 12)
-                        .overlay(Circle().stroke(on.opacity(0.5), lineWidth: 1))
+                    RoughCircle().fill(Color(hex: state.nextHex ?? "#2626D1")).frame(width: 12, height: 12)
+                        .overlay(RoughCircle().stroke(on.opacity(0.5), lineWidth: 1))
                     Text("Switch to \(name)").font(.subheadline.weight(.semibold)).lineLimit(1)
                 }
                 .padding(.horizontal, 14)
@@ -260,7 +260,7 @@ struct ClockLiveActivity: Widget {
                 }
                 HStack(spacing: 8) {
                     Button(intent: ToggleClockIntent()) {
-                        Image(systemName: "pause.fill").frame(width: 36, height: 36).background(on.opacity(0.18), in: Circle())
+                        Image(systemName: "pause.fill").frame(width: 36, height: 36).background(on.opacity(0.18), in: RoughCircle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Pause")
@@ -295,7 +295,7 @@ struct ClockLiveActivity: Widget {
                     } else {
                     HStack(spacing: 8) {
                         Button(intent: ToggleClockIntent()) {
-                            Image(systemName: "pause.fill").frame(width: 36, height: 36).background(.white.opacity(0.15), in: Circle())
+                            Image(systemName: "pause.fill").frame(width: 36, height: 36).background(.white.opacity(0.15), in: RoughCircle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Pause")

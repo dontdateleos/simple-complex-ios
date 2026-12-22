@@ -8,7 +8,7 @@ struct BlobView: View {
 
     var body: some View {
         if reduceMotion {
-            Circle().fill(color)
+            RoughCircle().fill(color)
         } else {
             TimelineView(.animation) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate * (fast ? 0.55 : 0.3)

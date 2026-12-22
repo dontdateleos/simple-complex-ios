@@ -48,7 +48,7 @@ struct CaptureSheet: View {
                             ForEach(preview) { d in
                                 Button { cycle(d.id) } label: {
                                     HStack(spacing: 10) {
-                                        Circle().fill(color(d.mode)).frame(width: 12, height: 12)
+                                        RoughCircle().fill(color(d.mode)).frame(width: 12, height: 12)
                                         Text(d.title).frame(maxWidth: .infinity, alignment: .leading)
                                         Text(label(d)).font(.footnote).foregroundStyle(Color.mute)
                                     }
@@ -180,7 +180,7 @@ struct CaptureSheet: View {
                 let on = item.0 == selected
                 Button { pick(item.0) } label: {
                     HStack(spacing: 6) {
-                        if let hex = item.2 { Circle().fill(Color(hex: hex)).frame(width: 12, height: 12) }
+                        if let hex = item.2 { RoughCircle().fill(Color(hex: hex)).frame(width: 12, height: 12) }
                         Text(item.1)
                     }
                     .font(.subheadline)

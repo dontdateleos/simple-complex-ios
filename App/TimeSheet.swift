@@ -93,7 +93,7 @@ struct TimeSheet: View {
                     let t = totals[m.id] ?? 0
                     let target = TimeInterval(m.targetMinutes * 60)
                     HStack(spacing: 12) {
-                        Circle().fill(Color(hex: m.colorHex)).frame(width: 14, height: 14)
+                        RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 14, height: 14)
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 4) {
                                 Text(m.name)
@@ -111,7 +111,7 @@ struct TimeSheet: View {
                 ForEach(spans.reversed()) { s in
                     Button { edit(s, among: spans) } label: {
                     HStack(spacing: 12) {
-                        Circle().fill(color(s.modeID)).frame(width: 10, height: 10)
+                        RoughCircle().fill(color(s.modeID)).frame(width: 10, height: 10)
                         Text(name(s.modeID))
                         Spacer()
                         Text("\(s.start.formatted(date: .omitted, time: .shortened))–\(s.live ? "now" : s.end.formatted(date: .omitted, time: .shortened)) · \(fmt(s.duration))")
@@ -151,7 +151,7 @@ struct TimeSheet: View {
             DisclosureGroup("Let go (\(gone.count))") {
                 ForEach(gone) { t in
                     HStack(spacing: 12) {
-                        Circle().fill(color(t.modeID)).frame(width: 10, height: 10)
+                        RoughCircle().fill(color(t.modeID)).frame(width: 10, height: 10)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title)
                             let left = 30 - (Calendar.current.dateComponents([.day], from: t.letGoAt ?? .now, to: .now).day ?? 0)
@@ -287,7 +287,7 @@ struct TimeSheet: View {
                     if !sp.isEmpty {
                         DayStrip(spans: sp, day: d, color: color, height: 18, showNow: false)
                         FlowRow(items: byMode.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }) { k, v in
-                            HStack(spacing: 6) { Circle().fill(color(k)).frame(width: 9, height: 9); Text("\(name(k)) \(fmt(v))") }
+                            HStack(spacing: 6) { RoughCircle().fill(color(k)).frame(width: 9, height: 9); Text("\(name(k)) \(fmt(v))") }
                                 .font(.subheadline).foregroundStyle(Color.mute)
                         }
                     }

@@ -40,7 +40,7 @@ struct WeekDots: View {
                             .frame(width: 72, alignment: .leading)
                         ForEach(Array(days.enumerated()), id: \.offset) { i, _ in
                             let t = totals[i][m.id] ?? 0
-                            Circle()
+                            RoughCircle(seed: m.id.seed &+ i)
                                 .fill(Self.cream)
                                 .opacity(t >= 60 ? 1 : 0.25)
                                 .frame(width: size(t), height: size(t))
@@ -90,11 +90,11 @@ struct WeekDots: View {
     @ViewBuilder
     private func routineDot(_ r: TaskItem, _ d: Date) -> some View {
         if r.wasDone(on: d) {
-            Circle().fill(Self.cream).frame(width: 12, height: 12)
+            RoughCircle().fill(Self.cream).frame(width: 12, height: 12)
         } else if r.isDue(on: d) && d >= Calendar.current.startOfDay(for: r.createdAt) {
-            Circle().stroke(Self.cream.opacity(0.45), lineWidth: 1.5).frame(width: 12, height: 12)
+            RoughCircle().stroke(Self.cream.opacity(0.45), lineWidth: 1.5).frame(width: 12, height: 12)
         } else {
-            Circle().fill(Self.cream).opacity(0.18).frame(width: 3, height: 3)
+            RoughCircle().fill(Self.cream).opacity(0.18).frame(width: 3, height: 3)
         }
     }
 

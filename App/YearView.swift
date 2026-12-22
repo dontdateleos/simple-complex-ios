@@ -145,7 +145,7 @@ struct YearCard: View {
                     VStack(spacing: 1.5) {
                         ForEach(0..<7, id: \.self) { r in
                             let i = r < weeks[w].count ? weeks[w][r] : nil
-                            Circle()
+                            RoughCircle(seed: w * 7 + r)
                                 .fill(i.flatMap { data.days[$0] }.map(colour) ?? (i.map { $0 > todayIndex } == true ? Color.line.opacity(0.5) : Color.line))
                                 .aspectRatio(1, contentMode: .fit)
                                 .opacity(i == nil ? 0 : 1)
@@ -157,7 +157,7 @@ struct YearCard: View {
             HStack(spacing: 14) {
                 ForEach(modes) { m in
                     HStack(spacing: 5) {
-                        Circle().fill(Color(hex: m.colorHex)).frame(width: 9, height: 9).overlay(Circle().stroke(Color.line))
+                        RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 9, height: 9).overlay(RoughCircle().stroke(Color.line))
                         Text(m.name)
                     }
                 }

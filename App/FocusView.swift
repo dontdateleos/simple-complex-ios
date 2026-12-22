@@ -163,7 +163,9 @@ struct FocusView: View {
             let hit = !rest && goal > 0 && todayHere >= goal
 
             ZStack(alignment: .topLeading) {
-                BlobView(color: Palette.tint(hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running)), fast: running)
+                SymbolMorph(symbol: current?.shownSymbol,
+                            color: Palette.tint(hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running)),
+                            fast: running)
                     .frame(width: 440, height: 440)
                     .scaleEffect(pulse ? 1.22 : 1)
                     .animation(.spring(response: 0.45, dampingFraction: 0.45), value: pulse)
@@ -280,8 +282,8 @@ struct FocusView: View {
                 // Browsing: the clock keeps going in its own mode. Tap to go back to it.
                 Button { app.viewID = nil } label: {
                     HStack(spacing: 6) {
-                        Circle().fill(Color(hex: other.colorHex)).frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(on.opacity(0.5), lineWidth: 1.5))
+                        RoughCircle().fill(Color(hex: other.colorHex)).frame(width: 10, height: 10)
+                            .overlay(RoughCircle().stroke(on.opacity(0.5), lineWidth: 1.5))
                         Text(other.name).fontWeight(.semibold)
                         Text(since, style: .timer).monospacedDigit().opacity(0.85)
                     }
@@ -315,7 +317,7 @@ struct FocusView: View {
                 Image(systemName: running ? "pause.fill" : "play")
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: 40, height: 40)
-                    .background(on.opacity(0.15), in: Circle())
+                    .background(on.opacity(0.15), in: RoughCircle())
             }
             .accessibilityLabel(running ? "Pause the clock" : runningElsewhere != nil ? "Switch the clock to \(current?.name ?? "this mode")" : "Start the clock")
             .sensoryFeedback(.impact(weight: .medium), trigger: running)
@@ -349,7 +351,7 @@ struct FocusView: View {
                     .font(.system(size: 10, weight: .heavy))
                     .foregroundStyle(behind)
                     .frame(width: 20, height: 20)
-                    .background(on, in: Circle())
+                    .background(on, in: RoughCircle())
                     .transition(.scale.combined(with: .opacity))
                     .accessibilityLabel("Goal done")
             }
@@ -370,7 +372,7 @@ struct FocusView: View {
             ZStack {
                 flood(base, now)
                 if let p = pourHex {
-                    Circle().fill(flood(p, now))
+                    RoughCircle().fill(flood(p, now))
                         .frame(width: 1600, height: 1600)
                         .scaleEffect(pourScale)
                         .position(x: pourOrigin.x - f.minX, y: pourOrigin.y - f.minY)
@@ -391,13 +393,13 @@ struct FocusView: View {
                 Button { select(m) } label: {
                     VStack(spacing: 4) {
                         ZStack {
-                            Circle().stroke(on.opacity(0.25), lineWidth: 2.5)
-                            Circle().trim(from: 0, to: p)
+                            RoughCircle(seed: m.id.seed, line: 0).rotation(.degrees(-90)).stroke(on.opacity(0.25), lineWidth: 2.5)
+                            RoughCircle(seed: m.id.seed, line: 0).trim(from: 0, to: p)
                                 .stroke(on, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                             // The current mode is a solid disc in the text colour, so it reads as "you're here".
-                            Circle().fill(active ? on : Color(hex: m.colorHex))
-                                .overlay(Circle().stroke(on.opacity(active ? 0 : 0.4), lineWidth: 2))
+                            RoughCircle(seed: m.id.seed &+ 1, line: 0).fill(active ? on : Color(hex: m.colorHex))
+                                .overlay(RoughCircle(seed: m.id.seed &+ 1, line: 0).stroke(on.opacity(active ? 0 : 0.4), lineWidth: 2))
                                 .padding(active ? 7 : 8)
                                 .shadow(color: .black.opacity(active ? 0.18 : 0), radius: 6, y: 3)
                         }
@@ -503,11 +505,14 @@ struct FocusView: View {
                     ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint) }
                 }
                 if visible.isEmpty {
-                    // A resting blob in the mode's colour.
+                    // The mode's symbol, resting, in its colour (the blob if it has none).
                     VStack(spacing: 14) {
-                        BlobView(color: Color(hex: m?.colorHex ?? "#C5CDC5"), fast: false)
-                            .frame(width: 110, height: 92)
-                            .accessibilityHidden(true)
+                        Group {
+                            if let sym = m?.shownSymbol { SymbolShape(name: sym).fill(Color(hex: m?.colorHex ?? "#C5CDC5")) }
+                            else { BlobView(color: Color(hex: m?.colorHex ?? "#C5CDC5"), fast: false) }
+                        }
+                        .frame(width: 100, height: 92)
+                        .accessibilityHidden(true)
                         VStack(spacing: 3) {
                             Text(m?.isRest == true ? "Nothing to do." : "All clear.").font(.headline).foregroundStyle(Color.ink)
                             if m?.isRest == true { Text("That is the point.").font(.subheadline).foregroundStyle(Color.mute) }

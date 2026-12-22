@@ -156,7 +156,7 @@ struct SuggestionCards: View {
             Button { withAnimation(.snappy) { _ = expanded.insert(s.id) } } label: {
                 HStack(spacing: 8) {
                     if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex {
-                        Circle().fill(Color(hex: c)).frame(width: 12, height: 12)
+                        RoughCircle().fill(Color(hex: c)).frame(width: 12, height: 12)
                     }
                     (Text("\(s.sender): ").foregroundColor(Color.mute) + Text(link.describe(s, ctx)).foregroundColor(Color.ink))
                         .font(.subheadline)
@@ -191,7 +191,7 @@ struct SuggestionCards: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Fold")
             HStack(spacing: 8) {
-                if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
+                if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { RoughCircle().fill(Color(hex: c)).frame(width: 14, height: 14) }
                 Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
             }
             let lines = link.lines(s, ctx)

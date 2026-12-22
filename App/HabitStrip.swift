@@ -64,13 +64,15 @@ struct HabitStrip: View {
         let fraction = h.done ? 1 : (p.1 > 0 ? Double(p.0) / Double(p.1) : 0)
         let label = h.done ? nil : (p.1 > 0 ? "\(p.0)/\(p.1)" : nil)
         return HStack(spacing: 6) {
+                if let sym = h.shownSymbol { SymbolShape(name: sym).frame(width: 17, height: 17) }
                 Text(h.title).fontWeight(.semibold).lineLimit(1)
                 if let label { Text(label).foregroundStyle(Color.mute).monospacedDigit() }
                 if h.done { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
             }
             .font(.subheadline)
             .foregroundStyle(h.done ? Color.paper : Color.ink)
-            .padding(.horizontal, 13)
+            .padding(.leading, h.shownSymbol == nil ? 13 : 10)
+            .padding(.trailing, 13)
             .frame(height: 36)
             .background {
                 GeometryReader { g in

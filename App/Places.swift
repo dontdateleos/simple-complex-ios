@@ -181,8 +181,8 @@ struct PlacesPage: View {
                                 .foregroundStyle(Color(hex: colour(p.modeID)).opacity(0.35))
                                 .stroke(Color(hex: colour(p.modeID)), lineWidth: 2)
                             Annotation(p.name, coordinate: p.center) {
-                                Circle().fill(Color(hex: colour(p.modeID))).frame(width: 14, height: 14)
-                                    .overlay(Circle().stroke(.white, lineWidth: 3))
+                                RoughCircle().fill(Color(hex: colour(p.modeID))).frame(width: 14, height: 14)
+                                    .overlay(RoughCircle().stroke(.white, lineWidth: 3))
                             }
                         }
                     }
@@ -223,7 +223,7 @@ struct PlacesPage: View {
                     ForEach(modes) { m in Button(m.name) { p.wrappedValue.modeID = m.id; save() } }
                 } label: {
                     HStack(spacing: 6) {
-                        Circle().fill(Color(hex: colour(p.wrappedValue.modeID))).frame(width: 10, height: 10)
+                        RoughCircle().fill(Color(hex: colour(p.wrappedValue.modeID))).frame(width: 10, height: 10)
                         Text(modes.first { $0.id == p.wrappedValue.modeID }?.name ?? "Mode").fontWeight(.semibold)
                     }
                     .foregroundStyle(Color.ink)

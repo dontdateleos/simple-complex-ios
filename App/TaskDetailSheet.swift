@@ -120,8 +120,8 @@ struct TaskDetailSheet: View {
                         Image(systemName: "circle.grid.2x2")
                         Text("Every mode")
                     } else {
-                        Circle().fill(tint).frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(Color.mute.opacity(0.5), lineWidth: 1))
+                        RoughCircle().fill(tint).frame(width: 10, height: 10)
+                            .overlay(RoughCircle().stroke(Color.mute.opacity(0.5), lineWidth: 1))
                         Text(mode?.name ?? "Mode")
                     }
                 }
@@ -154,8 +154,8 @@ struct TaskDetailSheet: View {
         let c = task.count()
         return HStack(spacing: 22) {
             ZStack {
-                Circle().stroke(Color.line, lineWidth: 8)
-                Circle().trim(from: 0, to: min(Double(c) / Double(max(task.target, 1)), 1))
+                RoughCircle(seed: 5, line: 0).rotation(.degrees(-90)).stroke(Color.line, lineWidth: 8)
+                RoughCircle(seed: 5, line: 0).trim(from: 0, to: min(Double(c) / Double(max(task.target, 1)), 1))
                     .stroke(Color.ink, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 VStack(spacing: 0) {
@@ -216,18 +216,18 @@ struct TaskDetailSheet: View {
     private func dayDot(_ d: Date, today: Date) -> some View {
         let started = d >= Calendar.current.startOfDay(for: task.createdAt)
         if d > today || !started || !task.isDue(on: d) {
-            Circle().fill(Color.line).frame(width: 5, height: 5).frame(height: 22)
+            RoughCircle().fill(Color.line).frame(width: 5, height: 5).frame(height: 22)
         } else if task.wasDone(on: d) {
-            Circle().fill(Color.ink).frame(width: 22, height: 22)
+            RoughCircle().fill(Color.ink).frame(width: 22, height: 22)
         } else if d == today {
             let p = task.progress()
-            Circle().trim(from: 0, to: p.1 > 0 ? Double(p.0) / Double(p.1) : 0)
+            RoughCircle(seed: 9, line: 0).trim(from: 0, to: p.1 > 0 ? Double(p.0) / Double(p.1) : 0)
                 .stroke(Color.ink, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .background(Circle().stroke(Color.line, lineWidth: 2.4))
+                .background(RoughCircle(seed: 9, line: 0).rotation(.degrees(-90)).stroke(Color.line, lineWidth: 2.4))
                 .frame(width: 20, height: 20)
         } else {
-            Circle().stroke(Color.mute.opacity(0.45), lineWidth: 1.5).frame(width: 21, height: 21)
+            RoughCircle().stroke(Color.mute.opacity(0.45), lineWidth: 1.5).frame(width: 21, height: 21)
         }
     }
 
@@ -279,8 +279,8 @@ struct TaskDetailSheet: View {
                 withAnimation(.easeOut(duration: 0.2)) { task.toggle(step); save() }
             } label: {
                 ZStack {
-                    Circle().fill(ticked ? Color.ink : .clear)
-                    Circle().strokeBorder(ticked ? Color.ink : Color.mute, lineWidth: 2)
+                    RoughCircle().fill(ticked ? Color.ink : .clear)
+                    RoughCircle().strokeBorder(ticked ? Color.ink : Color.mute, lineWidth: 2)
                     if ticked { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.paper) }
                 }
                 .frame(width: 22, height: 22)
@@ -386,11 +386,11 @@ struct TaskCircle: View {
             }
         } label: {
             ZStack {
-                Circle().fill(task.done ? tint : .clear)
+                RoughCircle().fill(task.done ? tint : .clear)
                 // Part-way through its steps: a pale track with the ticked share drawn in ink.
-                Circle().strokeBorder(task.done ? tint : Color.mute.opacity(!task.done && n > 0 ? 0.3 : 1), lineWidth: 2)
+                RoughCircle().strokeBorder(task.done ? tint : Color.mute.opacity(!task.done && n > 0 ? 0.3 : 1), lineWidth: 2)
                 if !task.done && of > 0 && n > 0 {
-                    Circle()
+                    RoughCircle()
                         .trim(from: 0, to: Double(n) / Double(of))
                         .stroke(Color.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))

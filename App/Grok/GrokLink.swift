@@ -46,6 +46,8 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         var slipped: String?
         var change_text: String?
         var change: Change?
+        /// add_mode, edit_mode: one of the symbol names.
+        var symbol: String?
     }
 
     /// week_review's change: another suggestion inside it. Kept in an array, as a struct can't hold itself.
@@ -79,8 +81,9 @@ struct Suggestion: Decodable, Identifiable, Hashable {
         var repeatDays: [String] = []
         var habit = false
         var timesADay = 0
+        var symbol: String?
 
-        enum Keys: String, CodingKey { case title, steps, note, `repeat`, habit, times_a_day }
+        enum Keys: String, CodingKey { case title, steps, note, `repeat`, habit, times_a_day, symbol }
 
         init(from decoder: Decoder) throws {
             if let s = try? decoder.singleValueContainer().decode(String.self) { title = s; return }
@@ -92,6 +95,7 @@ struct Suggestion: Decodable, Identifiable, Hashable {
             else { repeatDays = (try? c.decode([String].self, forKey: .repeat)) ?? [] }
             habit = (try? c.decode(Bool.self, forKey: .habit)) ?? false
             timesADay = (try? c.decode(Int.self, forKey: .times_a_day)) ?? 0
+            symbol = try? c.decode(String.self, forKey: .symbol)
         }
 
         /// "Morning skincare — 4 steps · Every day"
@@ -251,7 +255,9 @@ final class GrokLink {
             case let (n?, _?): return "Rename \(mode) to \(n) and change its colour"
             case let (n?, nil): return "Rename \(mode) to \(n)"
             case (nil, _?): return "Change \(mode)'s colour"
-            default: return "Leave \(mode) as it is"
+            default:
+                if let sym = p.symbol, Symbols.isValid(sym) { return "Give \(mode) the \(Symbols.label(sym).lowercased()) symbol" }
+                return "Leave \(mode) as it is"
             }
         case "remove_mode":
             let open = Store.mode(byName: p.mode, ctx).map { m in openTasks(in: m, ctx) } ?? 0
@@ -335,6 +341,7 @@ final class GrokLink {
                 t.repeatSet = Weekday.parse(item.repeatDays)
                 if item.habit {
                     t.isHabit = true
+                    if Symbols.isValid(item.symbol) { t.symbol = item.symbol! }
                     if t.repeatSet.isEmpty { t.repeatSet = Set(1...7) }
                 }
                 if item.timesADay > 1 && t.repeats { t.target = min(item.timesADay, 50) }
@@ -379,6 +386,7 @@ final class GrokLink {
             let hex = s.color ?? Palette.swatches.first { !used.contains($0.uppercased()) } ?? Palette.swatches[4]
             let m = Mode(name: name, colorHex: hex, order: (modes.map(\.order).max() ?? -1) + 1)
             m.targetMinutes = max(0, min(24 * 60, p.daily_target_minutes ?? 0))
+            if Symbols.isValid(p.symbol) { m.symbol = p.symbol! }
             ctx.insert(m)
             for (i, np) in (p.projects ?? []).enumerated() {
                 guard let pn = clean(np.name) else { continue }
@@ -394,6 +402,7 @@ final class GrokLink {
                 m.name = n
             }
             if let c = s.color { m.colorHex = c }
+            if Symbols.isValid(p.symbol) { m.symbol = p.symbol! }
             try? ctx.save()
             Clock.changed(ctx)
             return "\(m.name) updated"
@@ -511,6 +520,7 @@ final class GrokLink {
                 "id": m.id.uuidString,
                 "name": m.name,
                 "color": m.colorHex,
+                "symbol": m.shownSymbol ?? "none",
                 "daily_target_minutes": m.targetMinutes,
                 "auto_switch": m.rules.map { ["time": String(format: "%02d:%02d", $0.hour, $0.minute), "days": $0.days.rawValue] },
                 "projects": projects.filter { $0.modeID == m.id }.map { ["name": $0.name, "goal": $0.goal] },
@@ -541,6 +551,7 @@ final class GrokLink {
         return [
             "app": "simple complex",
             "color_swatches": Palette.swatches,
+            "symbols": Symbols.names,
             "schema_version": 3,
             "generated_at": iso.string(from: now),
             "timezone": TimeZone.current.identifier,
@@ -618,8 +629,8 @@ final class GrokLink {
         - move_task: {"task_id":"<id from sc_read>","mode":"Admin","project":null}
         - daily_target: {"mode":"Build","minutes":180}  (0 clears it)
         - auto_switch: {"mode":"Work","times":[{"time":"09:00","days":"weekdays"}]}  (days: weekdays, everyDay or weekends; this replaces that mode's times; an empty list stops it)
-        - add_mode: {"name":"Study","color":"#9CC3E6","daily_target_minutes":60,"projects":[{"name":"Thesis","goal":"Draft by March"}]}  (color, target and projects optional)
-        - edit_mode: {"mode":"Admin","name":"Life admin","color":"#DDAA3A"}  (rename, recolour or both)
+        - add_mode: {"name":"Study","color":"#9CC3E6","symbol":"book","daily_target_minutes":60,"projects":[{"name":"Thesis","goal":"Draft by March"}]}  (color, symbol, target and projects optional)
+        - edit_mode: {"mode":"Admin","name":"Life admin","color":"#DDAA3A","symbol":"envelope"}  (rename, recolour, change the symbol, or any of them)
         - remove_mode: {"mode":"Off"}  (deletes the mode with its tasks and projects; past time stays in my history; only suggest this if I ask)
         - start_mode: {"mode":"Build"}  (switches to that mode and starts the clock when I tap Add)
         - plan_day: {"mode":"Build","task_ids":["<id>","<id>","<id>"]}  (my morning plan: the mode to start in and up to three open tasks to do first; one tap starts the clock and puts those tasks at the top marked Today)
@@ -627,6 +638,7 @@ final class GrokLink {
         - edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}  (name and goal optional)
         - week_review: {"headline":"Build got 14h, mostly mornings","slipped":"Admin slipped Wed–Fri; the invoice is 9 days old.","change_text":"Start Admin at 9 on weekdays","change":{"type":"auto_switch","payload":{"mode":"Admin","times":[{"time":"09:00","days":"weekdays"}]}}}  (the Sunday review; the app draws the week's bars itself; change is one other suggestion, any type above except remove_mode and plan_day, applied when I tap Try it)
         For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
+        Each mode and habit has a hand-cut symbol. add_mode and edit_mode take "symbol", and a habit in add_tasks can too; use a name from `symbols` in sc_read (like "dumbbell" for a Gym mode, "glass" for a water habit).
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.
         Tasks with `open_days` of 3 or more are stuck: offer to split them into smaller steps or drop them, one suggestion each, never both for the same task.
         `routines` shows how my repeating tasks and habits are going (done vs due over the last 7 days, streaks). When one slips, coach: suggest making it smaller (split it, fewer times a day) or dropping a step, never piling on more.

@@ -122,11 +122,11 @@ struct WatchHome: View {
         return Button { model.send("start", id: m.id) } label: {
             VStack(spacing: 2) {
                 ZStack {
-                    Circle().stroke(ring.opacity(0.3), lineWidth: 4)
-                    Circle().trim(from: 0, to: m.progress)
+                    RoughCircle(seed: m.id.seed, line: 0).rotation(.degrees(-90)).stroke(ring.opacity(0.3), lineWidth: 4)
+                    RoughCircle(seed: m.id.seed, line: 0).trim(from: 0, to: m.progress)
                         .stroke(ring, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    Circle().fill(active ? Color.white : Color(watchHex: m.hex)).padding(8)
+                    RoughCircle().fill(active ? Color.white : Color(watchHex: m.hex)).padding(8)
                 }
                 .frame(width: 50, height: 50)
                 Text(m.name).font(.caption2).fontWeight(active ? .bold : .regular).lineLimit(1)

@@ -197,8 +197,8 @@ struct WrapSheet: View {
     private func row(_ t: TaskItem) -> some View {
         let m = modes.first { $0.id == t.modeID }
         return HStack(spacing: 12) {
-            Circle().fill(Color(hex: m?.colorHex ?? "#4A4744")).frame(width: 12, height: 12)
-                .overlay(Circle().stroke(Color.line))
+            RoughCircle().fill(Color(hex: m?.colorHex ?? "#4A4744")).frame(width: 12, height: 12)
+                .overlay(RoughCircle().stroke(Color.line))
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).foregroundStyle(Color.ink)
                 let d = t.daysOpen()
