@@ -170,7 +170,7 @@ struct SuggestionCards: View {
                     ZStack(alignment: .bottom) {
                         ForEach(0..<min(all.count - 1, 2), id: \.self) { k in
                             RoundedRectangle(cornerRadius: 22)
-                                .fill(Color.card.opacity(k == 0 ? 0.75 : 0.45))
+                                .fill(Color.ink.opacity(k == 0 ? 0.1 : 0.05))
                                 .padding(.horizontal, CGFloat(k + 1) * 10)
                                 .offset(y: CGFloat(k + 1) * 6)
                         }

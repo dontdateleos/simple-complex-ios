@@ -309,10 +309,13 @@ struct FocusView: View {
                         // The block in quarters, filling as it goes.
                         HStack(spacing: 3) {
                             ForEach(0..<4, id: \.self) { i in
-                                RoundedRectangle(cornerRadius: 1.5)
-                                    .fill(on)
-                                    .opacity(Double(i) < (elapsed / block * 4).rounded(.down) ? 1 : 0.3)
-                                    .frame(width: 7, height: 15)
+                                // Each quarter fills from the bottom while it's the current one.
+                                let f = min(max(elapsed / block * 4 - Double(i), 0), 1)
+                                ZStack(alignment: .bottom) {
+                                    RoundedRectangle(cornerRadius: 1.5).fill(on.opacity(0.28))
+                                    RoundedRectangle(cornerRadius: 1.5).fill(on).frame(height: 15 * f)
+                                }
+                                .frame(width: 7, height: 15)
                             }
                         }
                         .padding(.trailing, 2)
