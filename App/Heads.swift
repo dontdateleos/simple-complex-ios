@@ -64,7 +64,7 @@ enum Heads {
         var rng = SeededRandom((Heads.Kind.allCases.firstIndex(of: k) ?? 0) + 41)
         var path = Path()
         for (j, p) in pts.enumerated() {
-            let w = sin(Double(j) * 0.7) * 0.5 + (rng.next() - 0.5) * 0.9
+            let w = sin(Double(j) * 0.7) * 0.45 + (rng.next() - 0.5) * 0.3
             let q = CGPoint(x: p.x + w, y: p.y + w * 0.6)
             if j == 0 { path.move(to: q) } else { path.addLine(to: q) }
         }
@@ -86,14 +86,16 @@ struct HeadShape: Shape {
 struct HeadView: View {
     let kind: Heads.Kind
     var color: Color = Heads.orange
+    var shape = true
+    var eyes = true
 
     var body: some View {
         GeometryReader { g in
             let s = min(g.size.width, g.size.height) / 100
             let e = Heads.eyes(kind)
             ZStack(alignment: .topLeading) {
-                HeadShape(kind: kind).fill(color)
-                ForEach(e.points.indices, id: \.self) { i in
+                if shape { HeadShape(kind: kind).fill(color) }
+                ForEach(eyes ? Array(e.points.indices) : [], id: \.self) { i in
                     let p = e.points[i]
                     Capsule().fill(Color(hex: "#F5F1EA"))
                         .frame(width: (e.dash ? 10 : 6) * s, height: (e.dash ? 3.6 : 6) * s)
@@ -112,14 +114,11 @@ struct StudioSignOff: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: -24) {
-                ForEach(Array(zip([Heads.Kind.round, .shroom, .cloud, .block], [Heads.orange, Heads.blue, Heads.yellow, Heads.orange]).enumerated()), id: \.offset) { _, h in
-                    HeadView(kind: h.0, color: h.1)
-                        .frame(width: 72, height: 72)
-                        .blendMode(scheme == .dark ? .screen : .multiply)
-                }
+            // The inks blend where they overlap; the eyes go on top, or blending would swallow them.
+            ZStack {
+                row(eyes: false).compositingGroup()
+                row(eyes: true)
             }
-            .compositingGroup()
             Text("Made by thinkswim")
                 .font(.caption2.weight(.semibold))
                 .tracking(2.5)
@@ -130,5 +129,16 @@ struct StudioSignOff: View {
         .padding(.vertical, 24)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Made by thinkswim")
+    }
+
+    private func row(eyes: Bool) -> some View {
+        let heads: [(Heads.Kind, Color)] = [(.round, Heads.orange), (.shroom, Heads.blue), (.cloud, Heads.yellow), (.block, Heads.orange)]
+        return HStack(spacing: -24) {
+            ForEach(heads.indices, id: \.self) { i in
+                HeadView(kind: heads[i].0, color: heads[i].1, shape: !eyes, eyes: eyes)
+                    .frame(width: 72, height: 72)
+                    .blendMode(eyes ? .normal : scheme == .dark ? .screen : .multiply)
+            }
+        }
     }
 }
