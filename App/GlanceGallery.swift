@@ -22,7 +22,7 @@ struct GlanceGallery: View {
                     let state = ClockAttributes.ContentState(start: since, blockMinutes: 60, nextID: next?.id, nextName: next?.name,
                                                              nextHex: next?.hex, symbol: c.symbol, nextSymbol: next?.symbol, blockNumber: 2)
                     HStack {
-                        IslandMark(state: state, color: Palette.isLight(c.hex) ? Color(hex: c.hex) : Palette.tint(c.hex))
+                        IslandMark(state: state, color: Color(watchRing: c.hex))
                         Spacer()
                         Text(since, style: .timer).monospacedDigit().frame(maxWidth: 48).foregroundStyle(.white)
                     }

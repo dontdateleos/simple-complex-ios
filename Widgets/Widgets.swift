@@ -151,7 +151,7 @@ struct ClockLiveActivity: Widget {
         } dynamicIsland: { context in
             let tint = Color(hex: context.attributes.colorHex)
             // On the black island a dark mode colour would vanish, so the ring uses a lighter tint.
-            let ring = Palette.isLight(context.attributes.colorHex) ? tint : Palette.tint(context.attributes.colorHex)
+            let ring = Color(watchRing: context.attributes.colorHex)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {

@@ -79,7 +79,7 @@ struct YearSheet: View {
                 Text("\(year)\nJAN — DEC").multilineTextAlignment(.trailing)
             }
             .font(corner).foregroundStyle(ink)
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(alignment: .lastTextBaseline, spacing: 12) {
                 Text(hours)
                     .font(.system(size: 72, weight: .heavy)).tracking(-3)
                     .foregroundStyle(ink)

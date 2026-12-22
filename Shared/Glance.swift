@@ -38,7 +38,7 @@ struct GhostSymbol: View {
     }
 }
 
-/// The widget's fill: the mode colour with its symbol running off the right edge.
+/// The widget's fill: the mode colour with its symbol above the button, clear of the time and the tiles.
 struct ModeFlood: View {
     let current: ModeSnapshot?
     let medium: Bool
@@ -47,8 +47,8 @@ struct ModeFlood: View {
         let hex = current?.hex ?? "#2626D1"
         GeometryReader { g in
             Color(hex: hex)
-            GhostSymbol(symbol: current?.symbol, on: Palette.on(hex), size: g.size.height * 0.95)
-                .position(x: g.size.width * (medium ? 0.38 : 0.74), y: g.size.height * 0.46)
+            GhostSymbol(symbol: current?.symbol, on: Palette.on(hex), size: g.size.height * 0.6)
+                .position(x: g.size.width * (medium ? 0.36 : 0.74), y: g.size.height * 0.37)
         }
         .clipped()
     }
