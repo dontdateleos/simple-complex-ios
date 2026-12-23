@@ -44,10 +44,10 @@ struct SidewaysClock: View {
                         Spacer(minLength: 0)
                         // The digits are a big target too, for a phone at arm's length.
                         Button { toggle() } label: {
-                            Text(big(running: running, rest: rest, elapsed: elapsed, today: mode.map { totals[$0.id] ?? 0 } ?? 0))
+                            tight(big(running: running, rest: rest, elapsed: elapsed, today: mode.map { totals[$0.id] ?? 0 } ?? 0),
+                                  by: g.size.height * 0.03)
                                 .font(.system(size: g.size.height * 0.58, weight: .heavy))
                                 .monospacedDigit()
-                                .tracking(-g.size.height * 0.03)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.3)
                                 .opacity(running ? 1 : 0.62)
@@ -141,6 +141,11 @@ struct SidewaysClock: View {
         Palette.isLight(hex) ? Color(hex: hex).mix(with: .white, by: 0.5) : Color(hex: hex).mix(with: .black, by: 0.42)
     }
 
+    /// Digits set close together. The last one keeps its full width, or its right edge gets cut off.
+    private func tight(_ s: String, by amount: CGFloat) -> Text {
+        Text(String(s.dropLast())).tracking(-amount) + Text(String(s.suffix(1)))
+    }
+
     private func big(running: Bool, rest: Bool, elapsed: TimeInterval, today: TimeInterval) -> String {
         if running, rest, let since = app.runningSince { return since.formatted(date: .omitted, time: .shortened) }
         if running { return clockText(elapsed) }
@@ -150,7 +155,7 @@ struct SidewaysClock: View {
     private func caption(running: Bool, rest: Bool, left: TimeInterval) -> String {
         if let other = runningElsewhere { return "Today · clock is in \(other.name)" }
         if !running { return "Today" }
-        if rest { return "Since then" }
+        if rest { return "When you stopped" }
         return String(format: "Block %02d · ", max(Clock.blockNumber(ctx), 1)) + (left >= 0 ? "\(fmt(max(left, 60))) left" : "\(fmt(-left)) over")
     }
 
