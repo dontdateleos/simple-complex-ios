@@ -21,6 +21,9 @@ enum Shots {
     /// `-shotView <mode name>`: look at this mode while the clock runs in `-shotMode`.
     static var view: String? { arg("-shotView")?.lowercased() }
 
+    /// `-shotSideways 1`: the phone on its side.
+    static var sideways: Bool { arg("-shotSideways") == "1" }
+
     static func seed(_ ctx: ModelContext) {
         try? ctx.delete(model: TaskItem.self)
         try? ctx.delete(model: Session.self)

@@ -175,6 +175,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    /// Sideways is only the clock, so while a sheet is open the app stays upright.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        #if DEBUG
+        if Shots.sideways { return .landscapeRight }
+        #endif
+        return window?.rootViewController?.presentedViewController == nil ? [.portrait, .landscapeLeft, .landscapeRight] : .portrait
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let action = response.actionIdentifier

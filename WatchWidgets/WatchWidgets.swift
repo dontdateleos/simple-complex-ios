@@ -14,7 +14,7 @@ struct BlockEntry: TimelineEntry {
 
 struct BlockProvider: TimelineProvider {
     func placeholder(in context: Context) -> BlockEntry {
-        let m = WatchState.Mode(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.6, symbol: "hammer")
+        let m = WatchState.Mode(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.6)
         return BlockEntry(date: .now, state: WatchState(modes: [m], active: m.id, since: .now.addingTimeInterval(-2000), block: 60))
     }
     func getSnapshot(in context: Context, completion: @escaping (BlockEntry) -> Void) {
@@ -46,12 +46,11 @@ struct BlockComplicationView: View {
         let letter = String(s.current?.name.prefix(1) ?? "·")
         switch family {
         case .accessoryCorner:
-            mark(s, letter, size: 24)
+            Text(letter).font(.headline.weight(.heavy))
                 .widgetLabel { blockGauge(s, ring) }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    if let sym = s.current?.symbol { SymbolShape(name: sym).fill(ring).frame(width: 16, height: 16) }
                     Text(s.current?.name ?? "simple complex").font(.headline).foregroundStyle(ring)
                     Spacer()
                     if let since = s.since { Text(since, style: .timer).monospacedDigit().font(.headline) }
@@ -62,18 +61,8 @@ struct BlockComplicationView: View {
         default:
             ZStack {
                 blockGauge(s, ring).gaugeStyle(.accessoryCircularCapacity)
-                mark(s, letter, size: 22)
+                Text(letter).font(.headline.weight(.heavy))
             }
-        }
-    }
-
-    /// The mode's symbol, or its first letter when it has none.
-    @ViewBuilder
-    private func mark(_ s: WatchState, _ letter: String, size: CGFloat) -> some View {
-        if let sym = s.current?.symbol {
-            SymbolShape(name: sym).fill(.white).frame(width: size, height: size).accessibilityLabel(s.current?.name ?? "")
-        } else {
-            Text(letter).font(.headline.weight(.heavy))
         }
     }
 

@@ -11,7 +11,6 @@ struct HabitSnap: Hashable {
     let done: Bool
     let n: Int
     let of: Int
-    var symbol: String? = nil
     var fraction: Double { done ? 1 : (of > 0 ? Double(n) / Double(of) : 0) }
 }
 
@@ -24,7 +23,7 @@ struct HabitsEntry: TimelineEntry {
 struct HabitsProvider: TimelineProvider {
     func placeholder(in context: Context) -> HabitsEntry {
         HabitsEntry(date: .now, habits: [
-            HabitSnap(id: UUID(), title: "Water", done: false, n: 5, of: 8, symbol: "glass"),
+            HabitSnap(id: UUID(), title: "Water", done: false, n: 5, of: 8),
             HabitSnap(id: UUID(), title: "Vitamins", done: true, n: 0, of: 0),
             HabitSnap(id: UUID(), title: "Skincare", done: false, n: 3, of: 4),
             HabitSnap(id: UUID(), title: "Walk", done: false, n: 0, of: 0),
@@ -51,7 +50,7 @@ struct HabitsProvider: TimelineProvider {
         let list = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isHabit }, sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         let snaps = list.filter { $0.isDue() }.map { h in
             let p = h.progress()
-            return HabitSnap(id: h.id, title: h.title, done: h.done, n: p.0, of: p.1, symbol: h.shownSymbol)
+            return HabitSnap(id: h.id, title: h.title, done: h.done, n: p.0, of: p.1)
         }
         return HabitsEntry(date: .now, habits: snaps)
     }
@@ -124,7 +123,6 @@ struct HabitsView: View {
     private func pill(_ h: HabitSnap) -> some View {
         Button(intent: LogHabitIntent(habit: HabitEntity(id: h.id, title: h.title))) {
             HStack(spacing: 4) {
-                if let sym = h.symbol { SymbolShape(name: sym).frame(width: 14, height: 14) }
                 Text(h.title).font(.caption.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 2)
                 if h.done {

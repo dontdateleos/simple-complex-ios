@@ -12,7 +12,7 @@ final class Mode {
     var targetMinutes: Int = 0
     /// Auto-switch times, stored as JSON so the schema stays simple.
     var rulesJSON: String = "[]"
-    /// The mode's hand-cut symbol (see Symbols). Empty means pick one from the name; "none" means just the blob.
+    /// No longer used. It stays because fields can't be taken out of the iCloud copy.
     var symbol: String = ""
 
     init(name: String, colorHex: String, order: Int) {
@@ -29,12 +29,6 @@ final class Mode {
     /// Rest modes (named Off or Rest) count as "off" time in the recap.
     var isRest: Bool { ["off", "rest"].contains(name.lowercased()) }
 
-    /// The symbol to draw, or nil for the plain blob.
-    var shownSymbol: String? {
-        if symbol == "none" { return nil }
-        let s = symbol.isEmpty ? Symbols.guess(mode: name) : symbol
-        return Symbols.isValid(s) ? s : nil
-    }
 }
 
 struct AutoRule: Codable, Hashable, Identifiable {
@@ -110,7 +104,7 @@ final class TaskItem {
     var focusDay: String = ""
     /// When it was let go from the day wrap. It's hidden (done, with no done date) and kept 30 days in case.
     var letGoAt: Date?
-    /// A habit's symbol. Empty means pick one from the title; "none" means no symbol.
+    /// No longer used. It stays because fields can't be taken out of the iCloud copy.
     var symbol: String = ""
 
     init(modeID: UUID, projectID: UUID?, title: String, createdAt: Date = .now) {

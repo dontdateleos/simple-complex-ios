@@ -10,7 +10,6 @@ struct ModeSnapshot: Hashable {
     let name: String
     let hex: String
     let progress: Double
-    var symbol: String? = nil
 }
 
 struct ModeEntry: TimelineEntry {
@@ -19,39 +18,6 @@ struct ModeEntry: TimelineEntry {
     let runningSince: Date?
     let today: TimeInterval
     let modes: [ModeSnapshot]
-}
-
-/// The big, faint symbol behind a mode's name. Nothing for a mode without a symbol.
-struct GhostSymbol: View {
-    let symbol: String?
-    let on: Color
-    let size: CGFloat
-
-    var body: some View {
-        if let symbol {
-            SymbolShape(name: symbol)
-                .fill(on.opacity(0.16))
-                .frame(width: size, height: size)
-                .rotationEffect(.degrees(-8))
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// The widget's fill: the mode colour with its symbol above the button, clear of the time and the tiles.
-struct ModeFlood: View {
-    let current: ModeSnapshot?
-    let medium: Bool
-
-    var body: some View {
-        let hex = current?.hex ?? "#2626D1"
-        GeometryReader { g in
-            Color(hex: hex)
-            GhostSymbol(symbol: current?.symbol, on: Palette.on(hex), size: g.size.height * 0.6)
-                .position(x: g.size.width * (medium ? 0.36 : 0.74), y: g.size.height * 0.37)
-        }
-        .clipped()
-    }
 }
 
 /// Small: the mode, its time, and play in a ring. Medium adds a tile per mode to switch.
@@ -120,14 +86,11 @@ struct ModeWidgetView: View {
 
     private func tile(_ m: ModeSnapshot, on: Color) -> some View {
         let active = m.id == entry.current?.id
-        // Tinted and clear Home Screens flatten every colour into one, which would hide the symbol.
+        // Tinted and clear Home Screens flatten every colour into one, which would hide the name.
         let full = rendering == .fullColor
         let shape = RoundedRectangle(cornerRadius: 14)
         return Button(intent: StartModeIntent(mode: ModeEntity(id: m.id, name: m.name, colorHex: m.hex))) {
-            VStack(spacing: 3) {
-                ModeGlyph(symbol: m.symbol, size: 24)
-                Text(m.name).font(.caption2.weight(active ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
-            }
+            Text(m.name).font(.footnote.weight(active ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, minHeight: 56)
             .foregroundStyle(full ? Palette.on(m.hex) : on)
@@ -137,19 +100,6 @@ struct ModeWidgetView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(m.name)
         .accessibilityAddTraits(active ? .isSelected : [])
-    }
-}
-
-/// A mode's symbol at a small size, or a plain disc when it has none.
-struct ModeGlyph: View {
-    let symbol: String?
-    let size: CGFloat
-
-    var body: some View {
-        Group {
-            if let symbol { SymbolShape(name: symbol).fill() } else { RoughCircle().fill().padding(size * 0.2) }
-        }
-        .frame(width: size, height: size)
     }
 }
 
@@ -200,12 +150,8 @@ struct SwitchButton: View {
         if let id = state.nextID, let name = state.nextName {
             Button(intent: StartModeIntent(mode: ModeEntity(id: id, name: name, colorHex: state.nextHex ?? "#2626D1"))) {
                 HStack(spacing: 7) {
-                    if let sym = state.nextSymbol {
-                        ModeGlyph(symbol: sym, size: 18)
-                    } else {
-                        RoughCircle().fill(Color(hex: state.nextHex ?? "#2626D1")).frame(width: 12, height: 12)
-                            .overlay(RoughCircle().stroke(on.opacity(0.5), lineWidth: 1))
-                    }
+                    RoughCircle().fill(Color(hex: state.nextHex ?? "#2626D1")).frame(width: 12, height: 12)
+                        .overlay(RoughCircle().stroke(on.opacity(0.5), lineWidth: 1))
                     Text("Switch to \(name)").font(.subheadline.weight(.semibold)).lineLimit(1)
                 }
                 .padding(.horizontal, 14)
@@ -244,9 +190,6 @@ struct ClockCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18).padding(.vertical, 14)
-        .background(alignment: .trailing) {
-            GhostSymbol(symbol: state.symbol, on: on, size: 150).padding(.trailing, 58)
-        }
         .foregroundStyle(on)
     }
 
@@ -254,20 +197,5 @@ struct ClockCard: View {
         let of = "of \(state.blockMinutes)m"
         guard let n = state.blockNumber, n > 0 else { return "\(of) block" }
         return "Block \(String(format: "%02d", n)) · \(of)"
-    }
-}
-
-/// The small mark at the left of the Dynamic Island: the symbol, or the block's ring for a mode without one.
-struct IslandMark: View {
-    let state: ClockAttributes.ContentState
-    let color: Color
-    var size: CGFloat = 20
-
-    var body: some View {
-        if let sym = state.symbol {
-            SymbolShape(name: sym).fill(color).frame(width: size, height: size)
-        } else {
-            BlockRing(state: state, color: color).frame(width: size - 2, height: size - 2)
-        }
     }
 }

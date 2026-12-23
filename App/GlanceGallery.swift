@@ -12,7 +12,7 @@ struct GlanceGallery: View {
     var body: some View {
         let totals = Clock.totals(on: .now, ctx)
         let snaps = modes.map {
-            ModeSnapshot(id: $0.id, name: $0.name, hex: $0.colorHex, progress: min((totals[$0.id] ?? 0) / Clock.goal(for: $0), 1), symbol: $0.shownSymbol)
+            ModeSnapshot(id: $0.id, name: $0.name, hex: $0.colorHex, progress: min((totals[$0.id] ?? 0) / Clock.goal(for: $0), 1))
         }
         let current = snaps.first { $0.id == Clock.activeModeID } ?? snaps.first
         ScrollView {
@@ -20,9 +20,9 @@ struct GlanceGallery: View {
                 if let c = current, let since = Clock.runningSince {
                     let next = snaps.first { $0.id != c.id }
                     let state = ClockAttributes.ContentState(start: since, blockMinutes: 60, nextID: next?.id, nextName: next?.name,
-                                                             nextHex: next?.hex, symbol: c.symbol, nextSymbol: next?.symbol, blockNumber: 2)
+                                                             nextHex: next?.hex, blockNumber: 2)
                     HStack {
-                        IslandMark(state: state, color: Color(watchRing: c.hex))
+                        BlockRing(state: state, color: Color(watchRing: c.hex)).frame(width: 18, height: 18)
                         Spacer()
                         Text(since, style: .timer).monospacedDigit().frame(maxWidth: 48).foregroundStyle(.white)
                     }
@@ -46,7 +46,7 @@ struct GlanceGallery: View {
         ModeWidgetView(entry: e, medium: medium)
             .padding(16)
             .frame(width: medium ? 364 : 170, height: 170)
-            .background { ModeFlood(current: e.current, medium: medium) }
+            .background { Color(hex: e.current?.hex ?? "#2626D1") }
             .clipShape(RoundedRectangle(cornerRadius: 26))
     }
 }

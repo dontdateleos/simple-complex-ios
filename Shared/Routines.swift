@@ -183,13 +183,6 @@ extension TaskItem {
     func restore() { done = false; doneAt = nil; letGoAt = nil }
     var isLetGo: Bool { letGoAt != nil }
 
-    /// A habit's symbol to draw, or nil for none.
-    var shownSymbol: String? {
-        if symbol == "none" { return nil }
-        let s = symbol.isEmpty ? Symbols.guess(habit: title) : symbol
-        return Symbols.isValid(s) ? s : nil
-    }
-
     /// Planned for this day (by the day wrap or Grok's morning plan), and still open.
     func isFocus(on date: Date = .now) -> Bool { !done && !focusDay.isEmpty && focusDay == Self.dayKey(date) }
 

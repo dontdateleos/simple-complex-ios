@@ -27,10 +27,10 @@ final class WatchModel: NSObject, WCSessionDelegate {
         // Screenshots only: a made-up day, and no phone to correct it.
         if ProcessInfo.processInfo.arguments.contains("-shotWatch") {
             let modes: [WatchState.Mode] = [
-                .init(id: UUID(), name: "Work", hex: "#4A4744", progress: 0.8, symbol: "laptop"),
-                .init(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.6, symbol: "hammer"),
-                .init(id: UUID(), name: "Admin", hex: "#E6987A", progress: 0.3, symbol: "envelope"),
-                .init(id: UUID(), name: "Off", hex: "#C5CDC5", progress: 0.5, symbol: "chair"),
+                .init(id: UUID(), name: "Work", hex: "#4A4744", progress: 0.8),
+                .init(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.6),
+                .init(id: UUID(), name: "Admin", hex: "#E6987A", progress: 0.3),
+                .init(id: UUID(), name: "Off", hex: "#C5CDC5", progress: 0.5),
             ]
             state = WatchState(modes: modes, active: modes[1].id, since: .now.addingTimeInterval(-2530))
             return
@@ -140,11 +140,6 @@ struct WatchHome: View {
                         .stroke(ring, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     RoughCircle().fill(active ? Color.white : Color(watchHex: m.hex)).padding(7)
-                    if let sym = m.symbol {
-                        SymbolShape(name: sym)
-                            .fill(active ? Color(watchHex: "#1D1C1A") : Color(watchOn: m.hex))
-                            .frame(width: 22, height: 22)
-                    }
                 }
                 .frame(width: 50, height: 50)
                 Text(m.name).font(.caption2).fontWeight(active ? .bold : .regular).lineLimit(1)

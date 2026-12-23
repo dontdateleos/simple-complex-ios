@@ -41,7 +41,7 @@ targets:
         NSLocationAlwaysAndWhenInUseUsageDescription: simple complex switches mode when you arrive at a place you saved, and stops the clock when you leave, even with the app closed. Your location stays on your phone.
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [remote-notification]
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIRequiresFullScreen: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

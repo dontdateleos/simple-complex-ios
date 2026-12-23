@@ -17,7 +17,7 @@ struct SimpleComplexWidgets: WidgetBundle {
 
 struct ModeProvider: TimelineProvider {
     func placeholder(in context: Context) -> ModeEntry {
-        let m = ModeSnapshot(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.55, symbol: "hammer")
+        let m = ModeSnapshot(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.55)
         return ModeEntry(date: .now, current: m, runningSince: .now.addingTimeInterval(-2052), today: 7500, modes: [m])
     }
 
@@ -37,7 +37,7 @@ struct ModeProvider: TimelineProvider {
         let ctx = ModelContext(Store.container)
         let totals = Clock.totals(on: .now, ctx)
         let modes = Store.modes(ctx).map {
-            ModeSnapshot(id: $0.id, name: $0.name, hex: $0.colorHex, progress: min((totals[$0.id] ?? 0) / Clock.goal(for: $0), 1), symbol: $0.shownSymbol)
+            ModeSnapshot(id: $0.id, name: $0.name, hex: $0.colorHex, progress: min((totals[$0.id] ?? 0) / Clock.goal(for: $0), 1))
         }
         let current = modes.first { $0.id == Clock.activeModeID } ?? modes.first
         return ModeEntry(date: .now, current: current, runningSince: Clock.runningSince,
@@ -49,10 +49,10 @@ struct CurrentModeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "CurrentMode", provider: ModeProvider()) { entry in
             CurrentModeView(entry: entry)
-                .containerBackground(for: .widget) { CurrentModeBackground(current: entry.current) }
+                .containerBackground(for: .widget) { Color(hex: entry.current?.hex ?? "#2626D1") }
         }
         .configurationDisplayName("Current mode")
-        .description("Your mode, its symbol and a play button. The medium size lets you switch modes.")
+        .description("Your mode, its ring and a play button. The medium size lets you switch modes.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -64,31 +64,24 @@ struct CurrentModeView: View {
     var body: some View {
         switch family {
         case .accessoryCircular:
-            Gauge(value: entry.current?.progress ?? 0) { EmptyView() }
+            Gauge(value: entry.current?.progress ?? 0) {
+                EmptyView()
+            } currentValueLabel: {
+                Text(String(entry.current?.name.prefix(1) ?? "")).fontWeight(.heavy)
+            }
                 .gaugeStyle(.accessoryCircularCapacity)
-                .overlay { ModeGlyph(symbol: entry.current?.symbol, size: 28) }
                 .accessibilityLabel(entry.current?.name ?? "")
         case .accessoryRectangular:
-            HStack(spacing: 8) {
-                ModeGlyph(symbol: entry.current?.symbol, size: 32)
-                VStack(alignment: .leading) {
-                    Text(entry.current?.name ?? "").font(.headline)
-                    if let since = entry.runningSince { Text(since, style: .timer).monospacedDigit() }
-                    else { Text("\(fmt(entry.today)) today") }
-                }
+            VStack(alignment: .leading) {
+                Text(entry.current?.name ?? "").font(.headline)
+                if let since = entry.runningSince { Text(since, style: .timer).monospacedDigit() }
+                else { Text("\(fmt(entry.today)) today") }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             ModeWidgetView(entry: entry, medium: family == .systemMedium)
         }
     }
-}
-
-/// The colour behind the widget; the medium size places the symbol under the name, clear of the tiles.
-struct CurrentModeBackground: View {
-    let current: ModeSnapshot?
-    @Environment(\.widgetFamily) private var family
-    var body: some View { ModeFlood(current: current, medium: family == .systemMedium) }
 }
 
 // MARK: - Live Activity (Lock Screen + Dynamic Island)
@@ -155,7 +148,7 @@ struct ClockLiveActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
-                        IslandMark(state: context.state, color: ring, size: 24)
+                        BlockRing(state: context.state, color: ring).frame(width: 22, height: 22)
                         Text(context.attributes.modeName).font(.headline)
                     }
                 }
@@ -176,11 +169,11 @@ struct ClockLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                IslandMark(state: context.state, color: ring)
+                BlockRing(state: context.state, color: ring).frame(width: 18, height: 18)
             } compactTrailing: {
                 Text(context.state.start, style: .timer).monospacedDigit().frame(maxWidth: 48)
             } minimal: {
-                IslandMark(state: context.state, color: ring)
+                BlockRing(state: context.state, color: ring).frame(width: 18, height: 18)
             }
             .keylineTint(tint)
         }

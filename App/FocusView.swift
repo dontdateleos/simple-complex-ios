@@ -24,6 +24,9 @@ struct FocusView: View {
     @State private var shotGap: TimeEditTarget?
     @FocusState private var addFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var height
+    /// The phone is on its side: the screen is just the clock.
+    private var sideways: Bool { height == .compact }
 
     // The colour that fills the top, and the next one pouring out of its dot.
     @State private var shownHex: String?
@@ -47,6 +50,9 @@ struct FocusView: View {
     var body: some View {
         let hex = current?.colorHex ?? "#2626D1"
         ZStack(alignment: .bottom) {
+            if sideways {
+                SidewaysClock()
+            } else {
             ScrollView {
                 VStack(spacing: 0) {
                     top(hex: hex)
@@ -63,6 +69,7 @@ struct FocusView: View {
                 .ignoresSafeArea()
             }
             .animation(.easeInOut(duration: 0.4), value: hex)
+            }
 
             if let t = app.toast {
                 Text(t)
@@ -163,9 +170,8 @@ struct FocusView: View {
             let hit = !rest && goal > 0 && todayHere >= goal
 
             ZStack(alignment: .topLeading) {
-                SymbolMorph(symbol: current?.shownSymbol,
-                            color: Palette.tint(hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running)),
-                            fast: running)
+                BlobView(color: Palette.tint(hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running)),
+                         fast: running)
                     .frame(width: 440, height: 440)
                     .scaleEffect(pulse ? 1.22 : 1)
                     .animation(.spring(response: 0.45, dampingFraction: 0.45), value: pulse)
@@ -529,12 +535,9 @@ struct FocusView: View {
                     ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint) }
                 }
                 if visible.isEmpty {
-                    // The mode's symbol, resting, in its colour (the blob if it has none).
+                    // The blob, resting, in the mode's colour.
                     VStack(spacing: 14) {
-                        Group {
-                            if let sym = m?.shownSymbol { SymbolShape(name: sym).fill(Color(hex: m?.colorHex ?? "#C5CDC5")) }
-                            else { BlobView(color: Color(hex: m?.colorHex ?? "#C5CDC5"), fast: false) }
-                        }
+                        BlobView(color: Color(hex: m?.colorHex ?? "#C5CDC5"), fast: false)
                         .frame(width: 100, height: 92)
                         .accessibilityHidden(true)
                         VStack(spacing: 3) {
@@ -659,7 +662,7 @@ struct FocusView: View {
 
     /// The new mode's colour pours out of its dot; without a dot to pour from (or with Reduce Motion) it fades.
     private func pour(from old: String, to new: String) {
-        guard !reduceMotion, let id = current?.id, let o = dotCenters[id] else {
+        guard !reduceMotion, !sideways, let id = current?.id, let o = dotCenters[id] else {
             withAnimation(.easeInOut(duration: 0.4)) { shownHex = new; pourHex = nil }
             return
         }

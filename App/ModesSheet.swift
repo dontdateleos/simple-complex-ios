@@ -97,42 +97,22 @@ private struct ModeEditor: View {
     let move: (Int) -> Void
     let delete: () -> Void
     @State private var showColours = false
-    @State private var showSymbols = false
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Project.order) private var allProjects: [Project]
 
     private var projects: [Project] { allProjects.filter { $0.modeID == mode.id } }
 
-    /// A symbol on the mode's colour (a small blob for none), ringed when picked.
-    private func symbolTile(_ name: String?, selected: Bool, size: CGFloat) -> some View {
-        let fg = Palette.on(mode.colorHex)
-        return ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28).fill(Color(hex: mode.colorHex))
-            if let name { SymbolShape(name: name).fill(fg).padding(size * 0.2) }
-            else { RoughCircle().fill(fg.opacity(0.85)).padding(size * 0.3) }
-        }
-        .frame(width: size, height: size)
-        .overlay(RoundedRectangle(cornerRadius: size * 0.28 + 3).stroke(Color.ink, lineWidth: selected ? 2.5 : 0).padding(-3))
-    }
-
     var body: some View {
         Section {
             HStack(spacing: 10) {
                 // One dot; tap it for the swatches.
-                Button { withAnimation(.snappy) { showColours.toggle(); showSymbols = false } } label: {
+                Button { withAnimation(.snappy) { showColours.toggle() } } label: {
                     RoughCircle().fill(Color(hex: mode.colorHex)).frame(width: 26, height: 26)
                         .overlay(RoughCircle().stroke(Color.ink.opacity(showColours ? 1 : 0.15), lineWidth: showColours ? 2.5 : 1).padding(-3))
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Colour")
                 .accessibilityHint(showColours ? "Hides the colours" : "Shows the colours")
-                // One symbol; tap it for the rest.
-                Button { withAnimation(.snappy) { showSymbols.toggle(); showColours = false } } label: {
-                    symbolTile(mode.shownSymbol, selected: showSymbols, size: 34)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Symbol: \(mode.shownSymbol.map(Symbols.label) ?? "none")")
-                .accessibilityHint(showSymbols ? "Hides the symbols" : "Shows the symbols")
                 TextField("Name", text: $mode.name).font(.title3.weight(.bold))
                 Button { move(-1) } label: { Image(systemName: "arrow.up") }.disabled(isFirst).buttonStyle(.borderless)
                 Button { move(1) } label: { Image(systemName: "arrow.down") }.disabled(isLast).buttonStyle(.borderless)
@@ -150,24 +130,6 @@ private struct ModeEditor: View {
                     }
             }
             .padding(.vertical, 6)
-            }
-
-            if showSymbols {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 10) {
-                    ForEach(Symbols.names + ["none"], id: \.self) { name in
-                        let on = (mode.shownSymbol ?? "none") == name
-                        Button {
-                            mode.symbol = name
-                            try? ctx.save()
-                            Clock.changed(ctx)
-                            withAnimation(.snappy) { showSymbols = false }
-                        } label: { symbolTile(name == "none" ? nil : name, selected: on, size: 44) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(name == "none" ? "No symbol, just the blob" : Symbols.label(name))
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 6)
             }
 
             ForEach(projects) { p in ProjectRow(project: p) }

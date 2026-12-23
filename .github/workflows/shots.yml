@@ -85,6 +85,11 @@ jobs:
           shot 20-signoff -shots modes -shotMode Build -shotSignOff 1
           shot 21-glance -shots glance -shotMode Build -shotRunning 42
           shot 22-glance -shots glance -shotMode Admin -shotRunning 12
+          shot 23-sideways -shots focus -shotMode Build -shotRunning 42 -shotSideways 1
+          shot 24-sideways -shots focus -shotMode Admin -shotRunning 12 -shotSideways 1
+          shot 25-sideways -shots focus -shotMode Work -shotRunning 71 -shotSideways 1
+          shot 26-sideways -shots focus -shotMode Build -shotSideways 1
+          shot 27-sideways -shots focus -shotMode Off -shotRunning 50 -shotSideways 1
           # The same screens in dark mode.
           xcrun simctl ui "$UDID" appearance dark
           sleep 2

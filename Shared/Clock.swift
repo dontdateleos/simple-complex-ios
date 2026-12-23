@@ -258,9 +258,7 @@ struct ClockAttributes: ActivityAttributes {
         var nextHex: String? = nil
         /// For "Still in Build?": where Stop would end the clock.
         var stopAt: Date? = nil
-        /// The mode's symbol, the next mode's, and which block of the day this is.
-        var symbol: String? = nil
-        var nextSymbol: String? = nil
+        /// Which block of the day this is.
         var blockNumber: Int? = nil
 
         var blockEnd: Date { start.addingTimeInterval(TimeInterval(blockMinutes * 60)) }
@@ -275,7 +273,6 @@ enum LiveActivity {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let name = mode?.name, hex = mode?.colorHex
         let nextID = next?.id, nextName = next?.name, nextHex = next?.colorHex
-        let symbol = mode?.shownSymbol, nextSymbol = next?.shownSymbol
         Task {
             let current = Activity<ClockAttributes>.activities
             guard let since, let name, let hex else {
@@ -284,7 +281,7 @@ enum LiveActivity {
             }
             let state = ClockAttributes.ContentState(start: since, blockMinutes: block,
                                                      nextID: nextID, nextName: nextName, nextHex: nextHex, stopAt: stopAt,
-                                                     symbol: symbol, nextSymbol: nextSymbol, blockNumber: number)
+                                                     blockNumber: number)
             if let a = current.first, a.attributes.modeName == name {
                 await a.update(ActivityContent(state: state, staleDate: askAt))
                 return
