@@ -18,7 +18,7 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 | | |
 |---|---|
 | **Focus screen** | The mode's colour fills the top half, with a drifting blob (faster while the clock runs), a big timer, an "of 60m" block pill, play/pause, and ringed mode dots. Tap a dot or swipe sideways to switch. Tasks sit on the sheet below. |
-| **Sideways** | Turn the phone and it becomes a desk clock: only the time, with the mode's colour crossing the screen as the block runs. Tap to pause or start. The screen stays on while it runs. |
+| **Sideways** | Turn the phone and it becomes a desk clock: the time, your top task and the mode dots, with the mode's colour crossing the screen as the block runs. The screen stays on while it runs. |
 | **Rings** | Each dot's ring fills with today's time in that mode, toward its daily target or your block. |
 | **Tasks** | Tap the circle to tick, tap the text to edit, long-press to move or delete. Done tasks stay until midnight, then live on in History. |
 | **Quick capture** | **+** at the top. One task per line. Headings like `Admin:` send the lines below to that mode. With Apple Intelligence, **Sort** puts each task into the right mode and project on the device, and you can tap a row to move it before adding. |

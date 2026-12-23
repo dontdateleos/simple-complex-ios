@@ -1,22 +1,34 @@
 import SwiftUI
 import SwiftData
 
-/// The phone on its side: only the time, big enough to read across a room. The mode's colour crosses the
-/// screen as the block runs and reaches the far edge when it ends. Tap anywhere to start or pause.
+/// The phone on its side: a desk clock. The time, big enough to read across a room, one task, and the dots.
+/// The mode's colour crosses the screen as the block runs and reaches the far edge when it ends.
 struct SidewaysClock: View {
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
     @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(sort: \TaskItem.createdAt) private var tasks: [TaskItem]
 
-    /// Always the clock's own mode, even if another was being browsed upright.
-    private var mode: Mode? { modes.first { $0.id == app.activeID } ?? modes.first }
+    /// The mode on screen, which can be one you're only looking at, as on the upright screen.
+    private var mode: Mode? { modes.first { $0.id == app.shownID } ?? modes.first }
+    private var runningElsewhere: Mode? {
+        guard app.runningSince != nil, let id = app.activeID, id != mode?.id else { return nil }
+        return modes.first { $0.id == id }
+    }
+
+    /// The task at the top of this mode's list.
+    private var next: TaskItem? {
+        tasks.filter { $0.modeID == mode?.id && !$0.done && !$0.isHabit && $0.isDue() }
+            .min { ($0.isFocus() ? 0 : 1, $0.createdAt) < ($1.isFocus() ? 0 : 1, $1.createdAt) }
+    }
 
     var body: some View {
         let hex = mode?.colorHex ?? "#2626D1"
         let on = Palette.on(hex)
         let rest = mode?.isRest == true
         TimelineView(.periodic(from: .now, by: 1)) { tl in
-            let running = app.runningSince != nil
+            let totals = Clock.totals(on: tl.date, ctx)
+            let running = app.runningSince != nil && runningElsewhere == nil
             let elapsed = app.runningSince.map { tl.date.timeIntervalSince($0) } ?? 0
             let block = TimeInterval(app.block * 60)
             let full = Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running))
@@ -24,33 +36,50 @@ struct SidewaysClock: View {
             let fill = running && !rest ? min(max(elapsed / block, 0), 1) : 1
 
             GeometryReader { g in
-                Button { toggle() } label: {
+                HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(mode?.name ?? "")
-                            .font(.system(size: 30, weight: .heavy)).tracking(-1)
+                            .font(.system(size: 34, weight: .heavy)).tracking(-1.5)
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        Text(big(running: running, rest: rest, elapsed: elapsed, now: tl.date))
-                            .font(.system(size: g.size.height * 0.62, weight: .heavy))
-                            .monospacedDigit()
-                            .tracking(-g.size.height * 0.03)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.3)
-                            .opacity(running ? 1 : 0.62)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        // The digits are a big target too, for a phone at arm's length.
+                        Button { toggle() } label: {
+                            Text(big(running: running, rest: rest, elapsed: elapsed, today: mode.map { totals[$0.id] ?? 0 } ?? 0))
+                                .font(.system(size: g.size.height * 0.58, weight: .heavy))
+                                .monospacedDigit()
+                                .tracking(-g.size.height * 0.03)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.3)
+                                .opacity(running ? 1 : 0.62)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(running ? "Pauses the clock" : "Starts the clock")
                         Spacer(minLength: 0)
-                        Text(caption(running: running, rest: rest, left: block - elapsed))
-                            .font(.footnote.weight(.semibold)).tracking(3).textCase(.uppercase)
-                            .monospacedDigit()
-                            .opacity(0.85)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        HStack(spacing: 14) {
+                            Button { toggle() } label: {
+                                Image(systemName: running ? "pause.fill" : "play")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .frame(width: 48, height: 48)
+                                    .background(on.opacity(0.18), in: RoughCircle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(running ? "Pause the clock" : "Start the clock in \(mode?.name ?? "this mode")")
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let next { Text(next.title).font(.headline).lineLimit(1) }
+                                Text(caption(running: running, rest: rest, left: block - elapsed))
+                                    .font(.caption2.weight(.semibold)).tracking(2.5).textCase(.uppercase)
+                                    .monospacedDigit()
+                                    .opacity(0.85)
+                                    .lineLimit(1)
+                            }
+                        }
                     }
-                    .padding(.vertical, 20)
-                    .padding(.horizontal, 8)
-                    .contentShape(Rectangle())
+                    dots(totals: totals, on: on, height: g.size.height - 28)
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(running ? "Pauses the clock" : "Starts the clock")
+                .padding(.vertical, 14)
+                .padding(.horizontal, 8)
             }
             .background {
                 ZStack {
@@ -61,13 +90,50 @@ struct SidewaysClock: View {
             }
         }
         .foregroundStyle(on)
+        .animation(.easeInOut(duration: 0.4), value: hex)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .sensoryFeedback(.impact(weight: .medium), trigger: app.runningSince)
-        // A clock on the desk stays lit while it runs, and only then.
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = app.runningSince != nil }
+        // A clock on the desk stays lit while it runs, and only then. It opens on the clock's own mode.
+        .onAppear {
+            #if DEBUG
+            if Shots.screen == nil { app.viewID = nil }
+            #else
+            app.viewID = nil
+            #endif
+            UIApplication.shared.isIdleTimerDisabled = app.runningSince != nil
+        }
         .onChange(of: app.runningSince) { _, since in UIApplication.shared.isIdleTimerDisabled = since != nil }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    /// The upright screen's dots, stacked down the right side, without names.
+    private func dots(totals: [UUID: TimeInterval], on: Color, height: CGFloat) -> some View {
+        let size = min(50, (height - CGFloat(max(modes.count - 1, 0)) * 8) / CGFloat(max(modes.count, 1)))
+        return VStack(spacing: 8) {
+            ForEach(Array(modes.enumerated()), id: \.element.id) { i, m in
+                let active = m.id == mode?.id
+                Button { select(m) } label: {
+                    ZStack {
+                        RoughCircle(seed: m.id.seed, line: 0).rotation(.degrees(-90)).stroke(on.opacity(0.25), lineWidth: 2.5)
+                        RoughCircle(seed: m.id.seed, line: 0).trim(from: 0, to: min((totals[m.id] ?? 0) / Clock.goal(for: m), 1))
+                            .stroke(on, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        RoughCircle(seed: m.id.seed &+ 1, line: 0).fill(active ? on : Color(hex: m.colorHex))
+                            .overlay(RoughCircle(seed: m.id.seed &+ 1, line: 0).stroke(on.opacity(active ? 0 : 0.4), lineWidth: 2))
+                            .padding(size * 0.16)
+                    }
+                    .frame(width: size, height: size)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(m.name)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                if i < modes.count - 1 { Spacer(minLength: 0) }
+            }
+        }
+        .frame(width: 50)
+        .sensoryFeedback(.selection, trigger: mode?.id)
     }
 
     /// The part of the block still to come: deeper on dark colours, paler on light ones, so the digits read on both.
@@ -75,22 +141,37 @@ struct SidewaysClock: View {
         Palette.isLight(hex) ? Color(hex: hex).mix(with: .white, by: 0.5) : Color(hex: hex).mix(with: .black, by: 0.42)
     }
 
-    private func big(running: Bool, rest: Bool, elapsed: TimeInterval, now: Date) -> String {
+    private func big(running: Bool, rest: Bool, elapsed: TimeInterval, today: TimeInterval) -> String {
         if running, rest, let since = app.runningSince { return since.formatted(date: .omitted, time: .shortened) }
         if running { return clockText(elapsed) }
-        let today = mode.map { Clock.totals(on: now, ctx)[$0.id] ?? 0 } ?? 0
         return today < 60 ? "0m" : fmt(today)
     }
 
     private func caption(running: Bool, rest: Bool, left: TimeInterval) -> String {
-        if !running { return "Today · tap to start" }
-        if rest { return "Since" }
-        return left >= 0 ? "\(fmt(max(left, 60))) left" : "\(fmt(-left)) over"
+        if let other = runningElsewhere { return "Today · clock is in \(other.name)" }
+        if !running { return "Today" }
+        if rest { return "Since then" }
+        return String(format: "Block %02d · ", max(Clock.blockNumber(ctx), 1)) + (left >= 0 ? "\(fmt(max(left, 60))) left" : "\(fmt(-left)) over")
     }
 
+    /// The same rule as upright: stopped, a dot picks the mode; running, it only looks.
+    private func select(_ m: Mode) {
+        if app.runningSince != nil {
+            app.viewID = m.id == app.activeID ? nil : m.id
+        } else {
+            Clock.select(m.id, ctx)
+            app.refresh()
+        }
+    }
+
+    /// Starts here, moves the clock here if it's running in another mode, or pauses.
     private func toggle() {
-        app.viewID = nil
-        Clock.toggle(ctx)
+        if runningElsewhere != nil, let m = mode {
+            Clock.start(m.id, ctx)
+        } else {
+            if app.runningSince == nil, let m = mode { Clock.activeModeID = m.id; app.viewID = nil }
+            Clock.toggle(ctx)
+        }
         app.refresh()
     }
 }
