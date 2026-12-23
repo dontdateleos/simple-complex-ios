@@ -141,9 +141,18 @@ struct SidewaysClock: View {
         Palette.isLight(hex) ? Color(hex: hex).mix(with: .white, by: 0.5) : Color(hex: hex).mix(with: .black, by: 0.42)
     }
 
-    /// Digits set close together. The last one keeps its full width, or its right edge gets cut off.
+    /// Digits set close together, with normal room on both sides of a colon so a 4 can't run into it.
+    /// The last character keeps its full width too, or its right edge gets cut off.
     private func tight(_ s: String, by amount: CGFloat) -> Text {
-        Text(String(s.dropLast())).tracking(-amount) + Text(String(s.suffix(1)))
+        let chars = Array(s)
+        var out = AttributedString()
+        for (i, c) in chars.enumerated() {
+            var piece = AttributedString(String(c))
+            let loose = i == chars.count - 1 || c == ":" || chars[i + 1] == ":"
+            piece.swiftUI.tracking = loose ? 0 : -amount
+            out += piece
+        }
+        return Text(out)
     }
 
     private func big(running: Bool, rest: Bool, elapsed: TimeInterval, today: TimeInterval) -> String {
