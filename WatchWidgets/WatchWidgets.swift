@@ -51,7 +51,7 @@ struct BlockComplicationView: View {
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(s.current?.name ?? "simple complex").font(.headline).foregroundStyle(ring)
+                    Text(s.current?.name ?? "Dot Points").font(.headline).foregroundStyle(ring)
                     Spacer()
                     if let since = s.since { Text(since, style: .timer).monospacedDigit().font(.headline) }
                 }

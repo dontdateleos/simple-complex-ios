@@ -74,7 +74,7 @@ struct YearSheet: View {
         let top = data.topMode.flatMap { id in modes.first { $0.id == id }?.name }
         let card = VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                Text("SIMPLE COMPLEX\nYEAR IN DOTS")
+                Text("DOT POINTS\nYEAR IN DOTS")
                 Spacer()
                 Text("\(year)\nJAN — DEC").multilineTextAlignment(.trailing)
             }

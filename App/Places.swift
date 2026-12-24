@@ -199,7 +199,7 @@ struct PlacesPage: View {
                     .disabled(finding)
                     .foregroundStyle(Color.ink)
             } footer: {
-                Text(failed ? "Couldn't find where you are. Check Location is on for simple complex in Settings."
+                Text(failed ? "Couldn't find where you are. Check Location is on for Dot Points in Settings."
                      : "Needs Location set to Always, so it works when the app is closed. Your location stays on your phone.")
             }
         }

@@ -93,7 +93,7 @@ struct HabitsView: View {
             if total == 0 {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Habits").font(.headline)
-                    Text("Open a task in simple complex and set it to every mode.")
+                    Text("Open a task in Dot Points and set it to every mode.")
                         .font(.caption).foregroundStyle(Color.mute)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

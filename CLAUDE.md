@@ -1,4 +1,4 @@
-# simple complex (iOS)
+# Dot Points (iOS)
 
 Native SwiftUI app: switch between modes (Work, Build, Admin, Off), a task list per mode, and a clock that logs time per mode. See README.md for features and structure.
 

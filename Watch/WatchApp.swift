@@ -102,7 +102,7 @@ struct WatchHome: View {
             ScrollView {
                 VStack(spacing: 8) {
                     HStack {
-                        Text(s.current?.name ?? "simple complex")
+                        Text(s.current?.name ?? "Dot Points")
                             .font(.headline)
                             .foregroundStyle(Color(watchRing: s.current?.hex ?? "#9CA0FF"))
                         Spacer()
@@ -111,7 +111,7 @@ struct WatchHome: View {
                         }
                     }
                     if s.modes.isEmpty {
-                        Text("Open simple complex on your iPhone once to bring your modes here.")
+                        Text("Open Dot Points on your iPhone once to bring your modes here.")
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
                     } else {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {

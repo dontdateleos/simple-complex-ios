@@ -1,6 +1,6 @@
-# simple complex (iOS)
+# Dot Points (iOS)
 
-A native SwiftUI version of the simple complex prototype: switch between modes (Work, Build, Admin, Off), keep a task list for each, and let the clock show where your time went.
+A native SwiftUI version of the Dot Points prototype: switch between modes (Work, Build, Admin, Off), keep a task list for each, and let the clock show where your time went.
 
 Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful of small fixes on the first build (see the end of this file).
 
@@ -29,8 +29,8 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 
 ## iOS integrations
 
-- **Focus Filter (the app follows your Focus).** Settings → Focus → Work → Focus Filters → Add Filter → simple complex → pick Work. When that Focus turns on (by schedule, location or by hand), the app switches mode and starts the clock, even if it's closed. Apple doesn't let apps turn a Focus on themselves, so this way round is the reliable one.
-- **Siri, Spotlight and Shortcuts.** Works with no setup: "Start Build in simple complex", "Pause simple complex", "Add a task to simple complex". All three are Shortcuts actions too. For example, a shortcut that runs *Set Focus → Work* and then *Start mode → Work* can go on your Action button.
+- **Focus Filter (the app follows your Focus).** Settings → Focus → Work → Focus Filters → Add Filter → Dot Points → pick Work. When that Focus turns on (by schedule, location or by hand), the app switches mode and starts the clock, even if it's closed. Apple doesn't let apps turn a Focus on themselves, so this way round is the reliable one.
+- **Siri, Spotlight and Shortcuts.** Works with no setup: "Start Build in Dot Points", "Pause Dot Points", "Add a task to Dot Points". All three are Shortcuts actions too. For example, a shortcut that runs *Set Focus → Work* and then *Start mode → Work* can go on your Action button.
 - **Home Screen widget.** Small: mode, timer or today's time, ring, play/pause. Medium: also all your modes, and tapping one switches. Lock Screen: a ring gauge or the timer.
 - **Live Activity.** While the clock runs, the mode colour and timer show on the Lock Screen and in the Dynamic Island, with a pause button.
 - **Link.** `simplecomplex://mode/build` switches to Build and starts the clock (useful in Shortcuts automations).
@@ -54,3 +54,7 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 The code hasn't been compiled. The likely spots are newer APIs: FoundationModels in `Sorter.swift`, the Focus Filter in `FocusAndShortcuts.swift`, and Swift concurrency warnings around `@MainActor`. The quickest fix is to open this folder in Claude Code and ask it to run
 `xcodebuild -scheme SimpleComplex -destination 'generic/platform=iOS' build`
 and fix the errors until it builds.
+
+## Name
+
+The app is Dot Points (it was simple complex, then briefly Blocked Out). On the App Store it is "Dot Points: Focus Day Planner". The icon is the fan, five petals, cream on black. Identifiers keep the old name: the bundle id `com.jordandf.simplecomplex`, the app group, the targets and the `sc_` database names.

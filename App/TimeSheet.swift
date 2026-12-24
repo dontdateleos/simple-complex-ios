@@ -531,7 +531,7 @@ struct Recap {
     }
 
     func text(name: (UUID) -> String) -> String {
-        var lines = ["My week in simple complex", "\(fmt(on)) on, \(fmt(off)) off"]
+        var lines = ["My week in Dot Points", "\(fmt(on)) on, \(fmt(off)) off"]
         if let top { lines.append("Most time: \(name(top)) (\(fmt(topTime)))") }
         if let bestDay { lines.append("Best day: \(bestDay.formatted(.dateTime.weekday(.wide))) (\(fmt(bestTime)))") }
         lines.append("\(cleared) tasks cleared")
