@@ -18,10 +18,11 @@ os.makedirs(out, exist_ok=True)
 for n, (name, words, back, ink) in enumerate(SHOTS, 1):
     im = Image.new("RGB", (W, H), back); d = ImageDraw.Draw(im)
     s = Image.open(os.path.join(raw, name + ".png")).convert("RGB")
+    if sum(s.resize((1, 1)).getpixel((0, 0))) < 60: sys.exit(f"{name} is black; take it again")
     s = s.resize((SCREEN, round(s.height * SCREEN / s.width)), Image.LANCZOS)
     f = ImageFont.truetype(font, 168); f.set_variation_by_axes([800])
     l, t, r, b = d.multiline_textbbox((0, 0), words, font=f, spacing=18, align="center")
-    d.multiline_text(((W - (r - l)) / 2 - l, 80 + (TOP - 100 - (b - t)) / 2 - t), words, font=f, fill=ink, spacing=18, align="center")
+    d.multiline_text(((W - (r - l)) / 2 - l, 62), words, font=f, fill=ink, spacing=18, align="center")
     x = (W - SCREEN) // 2
     d.rounded_rectangle([x - EDGE, TOP, x + SCREEN + EDGE - 1, H + 300], radius=150, fill="#111111")
     mask = Image.new("L", s.size, 0); ImageDraw.Draw(mask).rounded_rectangle([0, 0, s.width - 1, s.height + 300], radius=130, fill=255)
