@@ -28,6 +28,9 @@ enum Shots {
     /// `-shotAsk 1`: a stretch with no project, for "Was this Website?". `-shotSplit 1`: today's Build split between projects.
     static var filter: String? { arg("-shotFilter")?.lowercased() }
 
+    /// `-shots splash`: the opening. `-shotAt <seconds>` holds it there; without it, it plays.
+    static var at: Double? { arg("-shotAt").flatMap(Double.init) }
+
     static func seed(_ ctx: ModelContext) {
         try? ctx.delete(model: TaskItem.self)
         try? ctx.delete(model: Session.self)

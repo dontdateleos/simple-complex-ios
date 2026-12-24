@@ -63,6 +63,8 @@ jobs:
             sleep 7
             xcrun simctl io "$UDID" screenshot "shots/$name.png"
           }
+          for t in 0.2 0.5 0.7 1.2 1.45 1.7; do shot "0-open-$t" -shots splash -shotAt $t -shotMode Build; done
+          shot 0-open-played -shots splash -shotMode Admin
           shot 1-build   -shots focus -shotMode Build
           shot 2-work    -shots focus -shotMode Work -shotRunning 23
           shot 3-time    -shots time -shotMode Build

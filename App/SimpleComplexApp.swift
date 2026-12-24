@@ -11,7 +11,7 @@ struct SimpleComplexApp: App {
             FocusView()
                 .environment(app)
                 #if DEBUG
-                .overlay { if Shots.screen == nil { Splash() } }
+                .overlay { if Shots.screen == nil || Shots.screen == "splash" { Splash(frozen: Shots.at) } }
                 .overlay { if Shots.screen == "glance" { GlanceGallery() } }
                 #else
                 .overlay { Splash() }
@@ -45,6 +45,11 @@ final class AppModel {
         runningSince = Clock.runningSince
         block = Clock.blockMinutes
         projectID = Clock.projectID
+    }
+
+    /// The mode colour, sinking a little toward ink after the day ends.
+    func flood(_ hex: String, _ now: Date = .now) -> Color {
+        Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: runningSince != nil))
     }
 
     func show(_ message: String) {

@@ -59,4 +59,4 @@ and fix the errors until it builds.
 
 The app is Dot Points (it was simple complex, then briefly Blocked Out). On the App Store it is "Dot Points: Focus Day Planner". The icon is the fan, five petals, cream on black. Identifiers keep the old name: the bundle id `com.jordandf.simplecomplex`, the app group, the targets and the `sc_` database names.
 
-The app opens on `App/Splash.swift`: on black, the fan's five petals open, the name comes up with its orange dot, then it fades. It is skipped in screenshot mode and stands still under Reduce Motion.
+The app opens on `App/Splash.swift`: on black, a dot for each mode lands in a row, they close up into the full stop of the name, then the colour of the mode you're in fills the screen from it. A tap skips it and it stands still under Reduce Motion. `-shots splash -shotAt 0.7` holds it at a moment.

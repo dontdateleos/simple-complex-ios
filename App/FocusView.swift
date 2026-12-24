@@ -396,9 +396,8 @@ struct FocusView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.55), value: done)
     }
 
-    /// The mode colour, sinking a little toward ink after the day ends.
     private func flood(_ hex: String, _ now: Date = .now) -> Color {
-        Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: app.runningSince != nil))
+        app.flood(hex, now)
     }
 
     /// The colour behind the top, with the next mode's colour pouring out of its dot.

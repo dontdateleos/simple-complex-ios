@@ -34,7 +34,8 @@ targets:
         CFBundleDisplayName: Dot Points
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBlack
         NSSupportsLiveActivities: true
         NSCalendarsFullAccessUsageDescription: Dot Points reads your calendar to switch modes when an event starts. Nothing leaves your phone.
         NSLocationWhenInUseUsageDescription: Dot Points uses your location to save a place, like your gym or office, so arriving there can switch modes.
