@@ -29,7 +29,7 @@ final class WatchModel: NSObject, WCSessionDelegate {
             let modes: [WatchState.Mode] = [
                 .init(id: UUID(), name: "Work", hex: "#4A4744", progress: 0.8),
                 .init(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.6),
-                .init(id: UUID(), name: "Admin", hex: "#E6987A", progress: 0.3),
+                .init(id: UUID(), name: "Admin", hex: "#FF5A1F", progress: 0.3),
                 .init(id: UUID(), name: "Off", hex: "#C5CDC5", progress: 0.5),
             ]
             state = WatchState(modes: modes, active: modes[1].id, since: .now.addingTimeInterval(-2530))

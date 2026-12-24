@@ -32,7 +32,7 @@ enum Store {
         guard count == 0 else { return }
         let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
         let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
-        let admin = Mode(name: "Admin", colorHex: "#E6987A", order: 2)
+        let admin = Mode(name: "Admin", colorHex: Palette.orange, order: 2)
         let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 3)
         [work, build, admin, off].forEach(ctx.insert)
         ctx.insert(Project(modeID: build.id, name: "Uptempo", goal: "New Year 2027 launch", order: 0))
@@ -50,6 +50,16 @@ enum Store {
         }
         try? ctx.save()
         defaults.set(true, forKey: "palette.v2")
+        Clock.changed(ctx)
+    }
+
+    /// One-time move of modes off the old salmon and onto the studio's orange.
+    @MainActor
+    static func migrateOrange(_ ctx: ModelContext) {
+        guard !defaults.bool(forKey: "palette.v3") else { return }
+        for m in modes(ctx) where m.colorHex.uppercased() == Palette.salmon { m.colorHex = Palette.orange }
+        try? ctx.save()
+        defaults.set(true, forKey: "palette.v3")
         Clock.changed(ctx)
     }
 

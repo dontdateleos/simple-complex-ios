@@ -120,6 +120,7 @@ struct FocusView: View {
             #endif
             Store.seedIfNeeded(ctx)
             Store.migratePalette(ctx)
+            Store.migrateOrange(ctx)
             Store.resetRoutines(ctx)
             runAuto()
             checkStill()

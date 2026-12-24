@@ -36,7 +36,7 @@ enum Shots {
 
         let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
         let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
-        let admin = Mode(name: "Admin", colorHex: "#E6987A", order: 2)
+        let admin = Mode(name: "Admin", colorHex: Palette.orange, order: 2)
         let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 3)
         let modes = [work, build, admin, off]
         modes.forEach(ctx.insert)
