@@ -6,13 +6,18 @@ import UIKit
 struct GrokPage: View {
     @State private var link = GrokLink.shared
     @AppStorage("grok.canRead", store: Store.defaults) private var canRead = true
-    @AppStorage("grok.calendar", store: Store.defaults) private var shareCalendar = true
+    @AppStorage("grok.calendar", store: Store.defaults) private var shareCalendar = false
     @State private var label = "Grok"
     @State private var newKey: String?
     @State private var copied = false
     @State private var making = false
     @State private var revoking: AIKey?
     @State private var failure: String?
+    /// This phone has used the link at some point, so the server may hold something for it.
+    @State private var everLinked = Backend.hasDevice
+    @State private var confirmForget = false
+    @State private var forgetting = false
+    @State private var forgotten = false
 
     var body: some View {
         List {
@@ -75,6 +80,17 @@ struct GrokPage: View {
                         Text(status)
                     }
                 }
+                if everLinked {
+                    Section {
+                        Button(forgetting ? "Deleting…" : "Turn off and delete from our server", role: .destructive) { confirmForget = true }
+                            .disabled(forgetting)
+                    } footer: {
+                        Text("Deletes the summary, every key and any suggestions still waiting. Your tasks and time stay on your phone.")
+                    }
+                }
+                if forgotten {
+                    Section { Text("Deleted. Nothing more is sent unless you make a new key.").font(.footnote).foregroundStyle(Color.mute) }
+                }
                 if let e = link.error ?? failure {
                     Section { Text(e).font(.footnote).foregroundStyle(.red) }
                 }
@@ -83,13 +99,31 @@ struct GrokPage: View {
         .scrollContentBackground(.hidden)
         .background(Color.paper)
         .navigationTitle("Grok")
-        .task { await link.loadKeys() }
+        .task {
+            #if DEBUG
+            if Shots.screen == "grok" { everLinked = true; return }
+            #endif
+            GrokLink.settleCalendarChoice()
+            await link.loadKeys()
+        }
         .refreshable { await link.push(); await link.loadKeys() }
+        .confirmationDialog("Turn it off and delete what's on our server?", isPresented: $confirmForget, titleVisibility: .visible) {
+            Button("Turn off and delete", role: .destructive) { Task { await forget() } }
+        } message: {
+            Text("Anything using a key stops working straight away. This can't be undone.")
+        }
         .confirmationDialog("Revoke \(revoking?.label ?? "this key")?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), titleVisibility: .visible) {
             Button("Revoke", role: .destructive) { if let k = revoking { Task { await link.revoke(k) } } }
         } message: {
             Text("Anything using it stops working straight away.")
         }
+    }
+
+    private func forget() async {
+        forgetting = true; defer { forgetting = false }
+        guard await link.forget() else { return }
+        newKey = nil; copied = false; failure = nil
+        everLinked = false; forgotten = true
     }
 
     private var status: String {
@@ -117,6 +151,7 @@ struct GrokPage: View {
         do {
             let k = try await link.makeKey(label: label.trimmingCharacters(in: .whitespaces).isEmpty ? "Grok" : label, canRead: canRead)
             newKey = k
+            everLinked = true; forgotten = false
             copy(k)
             failure = nil
         } catch {

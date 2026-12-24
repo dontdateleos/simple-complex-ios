@@ -7,9 +7,10 @@ struct ModesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Mode.order) private var modes: [Mode]
     @State private var confirmDelete: Mode?
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollViewReader { scroll in
             List {
                 Section {
@@ -48,12 +49,20 @@ struct ModesSheet: View {
                     Text("To do it the other way round, make a shortcut that runs Set Focus and then this app's Start Mode action. Ask Siri for it, or put it on your Action button.")
                         .font(.subheadline).foregroundStyle(Color.mute)
                 }
+                Section {
+                    Link(destination: URL(string: "https://thinkswim.com.au/dotpoints-support.html")!) { Label("Support", systemImage: "questionmark.circle") }
+                    Link(destination: URL(string: "https://thinkswim.com.au/dotpoints-privacy.html")!) { Label("Privacy", systemImage: "hand.raised") }
+                }
+                .tint(Color.ink)
                 StudioSignOff()
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                     .id("signoff")
             }
             .onAppear {
+                #if DEBUG
+                if Shots.screen == "grok" { path.append("grok") }
+                #endif
                 // Screenshots only: open at the bottom.
                 if ProcessInfo.processInfo.arguments.contains("-shotSignOff") {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { scroll.scrollTo("signoff", anchor: .bottom) }
@@ -63,6 +72,9 @@ struct ModesSheet: View {
             .scrollContentBackground(.hidden)
             .background(Color.paper)
             .navigationTitle("Modes")
+            #if DEBUG
+            .navigationDestination(for: String.self) { _ in GrokPage() }
+            #endif
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { try? ctx.save(); dismiss() } } }
             .confirmationDialog("Delete \(confirmDelete?.name ?? "mode")?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
                 Button("Delete mode and its tasks", role: .destructive) { if let m = confirmDelete { delete(m) } }

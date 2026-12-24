@@ -37,7 +37,7 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBlack
         NSSupportsLiveActivities: true
-        NSCalendarsFullAccessUsageDescription: Dot Points reads your calendar to switch modes when an event starts. Nothing leaves your phone.
+        NSCalendarsFullAccessUsageDescription: Dot Points reads your calendar to switch modes when an event starts. Your events stay on your phone unless you choose to share today's with an assistant you connect.
         NSLocationWhenInUseUsageDescription: Dot Points uses your location to save a place, like your gym or office, so arriving there can switch modes.
         NSLocationAlwaysAndWhenInUseUsageDescription: Dot Points switches mode when you arrive at a place you saved, and stops the clock when you leave, even with the app closed. Your location stays on your phone.
         ITSAppUsesNonExemptEncryption: false

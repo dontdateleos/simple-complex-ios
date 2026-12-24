@@ -27,6 +27,12 @@ enum Backend {
         return d
     }
 
+    /// Whether this phone has ever used the link. Checking never makes a code.
+    static var hasDevice: Bool { Keychain.get("sc.device") != nil }
+
+    /// After the server has deleted everything under the code: drop it, so the next key starts a new one.
+    static func forgetDevice() { Keychain.set("sc.device", nil) }
+
     /// POST /rest/v1/rpc/<name>, with this phone's device code added as p_device.
     @discardableResult
     static func rpc(_ name: String, _ args: [String: Any] = [:]) async throws -> Data {

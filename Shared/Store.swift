@@ -35,10 +35,54 @@ enum Store {
         let admin = Mode(name: "Admin", colorHex: Palette.orange, order: 2)
         let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 3)
         [work, build, admin, off].forEach(ctx.insert)
-        ctx.insert(Project(modeID: build.id, name: "Uptempo", goal: "New Year 2027 launch", order: 0))
-        ctx.insert(Project(modeID: build.id, name: "Print Run", order: 1))
         try? ctx.save()
         Clock.activeModeID = build.id
+        starters = [work, build, admin, off].map(\.id.uuidString)
+    }
+
+    /// The modes this phone made for itself on its first run.
+    private static var starters: [String] {
+        get { defaults.stringArray(forKey: "starters") ?? [] }
+        set { defaults.set(newValue, forKey: "starters") }
+    }
+
+    /// A new phone makes its starter modes before iCloud has brought the old ones back, so there can be
+    /// two of each. Fold this phone's starter into the one of the same name that was there first; its
+    /// tasks, projects and time go with it. Only this phone's own starters are ever removed.
+    @MainActor
+    static func foldStarters(_ ctx: ModelContext) {
+        let mine = Set(starters)
+        guard !mine.isEmpty else { return }
+        let all = modes(ctx)
+        guard all.count > 1 else { return }
+        let pairs: [(Mode, Mode)] = all.filter { mine.contains($0.id.uuidString) }.compactMap { m in
+            all.first { $0.id != m.id && !mine.contains($0.id.uuidString)
+                && $0.name.caseInsensitiveCompare(m.name) == .orderedSame }.map { (m, $0) }
+        }
+        guard !pairs.isEmpty else { return }
+        let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
+        let projects = (try? ctx.fetch(FetchDescriptor<Project>())) ?? []
+        let sessions = (try? ctx.fetch(FetchDescriptor<Session>())) ?? []
+        // When a mode was first used. Two phones set up together agree on which one stays.
+        let since = { (id: UUID) -> Date in
+            (tasks.filter { $0.modeID == id }.map(\.createdAt) + sessions.filter { $0.modeID == id }.map(\.start)).min() ?? .distantFuture
+        }
+        var folded = false
+        for (m, other) in pairs {
+            let a = since(m.id), b = since(other.id)
+            guard b < a || (a == b && other.id.uuidString < m.id.uuidString) else { continue }
+            let from = m.id, to = other.id
+            tasks.filter { $0.modeID == from }.forEach { $0.modeID = to }
+            projects.filter { $0.modeID == from }.forEach { $0.modeID = to }
+            sessions.filter { $0.modeID == from }.forEach { $0.modeID = to }
+            if Clock.activeModeID == from { Clock.activeModeID = to }
+            ctx.delete(m)
+            starters.removeAll { $0 == from.uuidString }
+            folded = true
+        }
+        guard folded else { return }
+        try? ctx.save()
+        Clock.changed(ctx)
     }
 
     /// One-time move of modes off the retired colours.

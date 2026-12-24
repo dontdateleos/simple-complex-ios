@@ -31,11 +31,41 @@ enum Shots {
     /// `-shots splash`: the opening. `-shotAt <seconds>` holds it there; without it, it plays.
     static var at: Double? { arg("-shotAt").flatMap(Double.init) }
 
+    /// `-shots fold`: a new phone whose old modes arrive from iCloud after it has made its own.
+    /// Stops the app, and so fails the run, if they don't fold together with everything kept.
+    private static func fold(_ ctx: ModelContext) {
+        func task(_ title: String, _ m: Mode, daysAgo: Double) {
+            ctx.insert(TaskItem(modeID: m.id, projectID: nil, title: title, createdAt: .now.addingTimeInterval(-daysAgo * 86400)))
+        }
+        Store.seedIfNeeded(ctx)
+        precondition(Store.modes(ctx).count == 4 && Store.projects(ctx).isEmpty, "a new phone starts with four modes and no projects")
+        Store.foldStarters(ctx)
+        precondition(Store.modes(ctx).count == 4, "nothing to fold yet")
+        let mine = Store.mode(byName: "Build", ctx)!
+        task("Added on the new phone", mine, daysAgo: 0)
+        let old = [Mode(name: "Work", colorHex: "#4A4744", order: 0), Mode(name: "Build", colorHex: "#1F9D6B", order: 1),
+                   Mode(name: "Study", colorHex: "#9CC3E6", order: 2)]
+        old.forEach { ctx.insert($0); task("From the old phone", $0, daysAgo: 30) }
+        ctx.insert(Project(modeID: old[1].id, name: "Website", order: 0))
+        try? ctx.save()
+        Store.foldStarters(ctx)
+        let names = Store.modes(ctx).map(\.name).sorted()
+        precondition(names == ["Admin", "Build", "Off", "Study", "Work"], "folded to one of each: \(names)")
+        precondition(Store.mode(byName: "Build", ctx)?.id == old[1].id, "the old one stays")
+        precondition(Clock.activeModeID == old[1].id, "the clock follows it")
+        let id = old[1].id
+        precondition((try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id }))) == 2, "both tasks are kept")
+    }
+
     static func seed(_ ctx: ModelContext) {
         try? ctx.delete(model: TaskItem.self)
         try? ctx.delete(model: Session.self)
         try? ctx.delete(model: Project.self)
         try? ctx.delete(model: Mode.self)
+        if screen == "fold" { try? ctx.save(); fold(ctx); return }
+        if screen == "grok" {
+            GrokLink.shared.keys = [AIKey(id: "shot", label: "Grok", can_read: true, created_at: nil, last_used_at: nil)]
+        }
 
         let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
         let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
@@ -60,7 +90,7 @@ enum Shots {
         }
         task(build, "Write the pricing page", site, daysAgo: 1)
         task(build, "Pick three photos for the header", site)
-        let picked = TaskItem(modeID: build.id, projectID: nil, title: "Send the invoice to Rooms", createdAt: now.addingTimeInterval(-86400))
+        let picked = TaskItem(modeID: build.id, projectID: nil, title: "Send the invoice", createdAt: now.addingTimeInterval(-86400))
         picked.focusDay = TaskItem.dayKey(now)
         ctx.insert(picked)
         task(build, "Draft issue 12", letter)

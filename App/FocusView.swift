@@ -109,7 +109,7 @@ struct FocusView: View {
                 if let v = Shots.view { app.viewID = Store.modes(ctx).first { $0.name.lowercased() == v }?.id }
                 showTime = screen == "time"
                 showCapture = screen == "capture"
-                showModes = screen == "modes"
+                showModes = screen == "modes" || screen == "grok" || screen == "fold"
                 showWrap = screen == "wrap"
                 showYear = screen == "year"
                 // After the mode settles, as changing mode clears the picked project.
@@ -119,6 +119,8 @@ struct FocusView: View {
             }
             #endif
             Store.seedIfNeeded(ctx)
+            Store.foldStarters(ctx)
+            GrokLink.settleCalendarChoice()
             Store.migratePalette(ctx)
             Store.migrateOrange(ctx)
             Store.resetRoutines(ctx)
@@ -132,13 +134,15 @@ struct FocusView: View {
         .onChange(of: scenePhase) { old, phase in
             // Back from the background: show the mode the clock is in again.
             if phase == .active && old == .background { app.viewID = nil }
-            if phase == .active { app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
+            if phase == .active { Store.foldStarters(ctx); app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
             GrokLink.shared.changed()
             WidgetCenter.shared.reloadTimelines(ofKind: "Habits")
         }
+        // iCloud has brought modes in.
+        .onChange(of: modes.count) { _, _ in Store.foldStarters(ctx); app.refresh() }
         .onReceive(autoTimer) { _ in runAuto() }
         .onReceive(NotificationCenter.default.publisher(for: DayWrap.openNotice)) { _ in openWrapIfAsked() }
         .onChange(of: hex) { old, new in pour(from: old, to: new) }

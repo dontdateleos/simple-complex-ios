@@ -43,9 +43,7 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 
 ## Not done yet
 
-- iCloud sync between devices: SwiftData can do it with a CloudKit container. The models already use defaults so they're ready for it.
 - Moving data over from the web prototype.
-- An app icon (the asset slot is empty).
 - A share extension, so you can share straight from Grok. For now, copy and paste into Capture, or use the *Add task* Shortcuts action from the share sheet.
 - Undo, and editing past time.
 

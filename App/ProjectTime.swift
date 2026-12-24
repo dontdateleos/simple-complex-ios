@@ -67,7 +67,7 @@ struct ProjectHeader: View {
     }
 }
 
-/// "Was this Print Run?" for a stretch with no project where you ticked one project's tasks. It asks; it never fills it in by itself.
+/// "Was this Website?" for a stretch with no project where you ticked one project's tasks. It asks; it never fills it in by itself.
 struct ProjectAsk: View {
     let mode: UUID
     @Environment(\.modelContext) private var ctx

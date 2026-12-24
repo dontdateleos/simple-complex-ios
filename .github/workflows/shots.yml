@@ -72,6 +72,7 @@ jobs:
           }
           # As a person opens it: nothing switched on for pictures.
           shot 0-real
+          shot 0-fold -shots fold
           for t in 0.2 0.5 0.7 1.2 1.45 1.7; do shot "0-open-$t" -shots splash -shotAt $t -shotMode Build; done
           shot 0-open-played -shots splash -shotMode Admin
           shot 1-build   -shots focus -shotMode Build
@@ -94,6 +95,7 @@ jobs:
           shot 18-browse -shots focus -shotMode Build -shotRunning 42 -shotView Admin
           shot 19-share  -shots year -shotMode Build -shotShare 1
           shot 20-signoff -shots modes -shotMode Build -shotSignOff 1
+          shot 36-assistant -shots grok -shotMode Build
           shot 21-glance -shots glance -shotMode Build -shotRunning 42
           shot 22-glance -shots glance -shotMode Admin -shotRunning 12
           shot 29-project  -shots focus -shotMode Build -shotRunning 12 -shotFilter Website
