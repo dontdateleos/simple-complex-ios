@@ -9,13 +9,14 @@ struct SimpleComplexApp: App {
     var body: some Scene {
         WindowGroup {
             FocusView()
-                .environment(app)
                 #if DEBUG
                 .overlay { if Shots.screen == nil || Shots.screen == "splash" { Splash(frozen: Shots.at) } }
                 .overlay { if Shots.screen == "glance" { GlanceGallery() } }
                 #else
                 .overlay { Splash() }
                 #endif
+                // After the overlays, or the opening can't see it and the app stops at launch.
+                .environment(app)
         }
         .modelContainer(Store.container)
     }

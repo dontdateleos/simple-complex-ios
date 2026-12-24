@@ -49,6 +49,8 @@ jobs:
           grep -q "BUILD SUCCEEDED" build.log
 
       - name: Take the screenshots
+        env:
+          PUSHED: ${{ github.event.head_commit.message }}
         run: |
           APP=$(find dd/Build/Products -maxdepth 2 -path "*iphonesimulator*" -name "SimpleComplex.app" | head -1)
           BID=com.jordandf.simplecomplex
@@ -56,13 +58,20 @@ jobs:
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           mkdir -p shots
+          ONLY=$(printf %s "$PUSHED" | grep -oE "\[only [a-z0-9-]+\]" | head -1 | sed -E "s/^\[only |\]$//g") || true
+          DEAD=""
           shot() { # name, then launch arguments
             name=$1; shift
+            # [only 0-] in the commit message: just the pictures whose names start with that.
+            [[ -z "$ONLY" || $name == "$ONLY"* ]] || return 0
             xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
             SIMCTL_CHILD_TZ=Australia/Brisbane xcrun simctl launch "$UDID" "$BID" "$@"
             sleep 7
             xcrun simctl io "$UDID" screenshot "shots/$name.png"
+            xcrun simctl spawn "$UDID" launchctl list | grep "UIKitApplication:$BID\[" | grep -vq "^-" || { echo "::error::The app is not running after $name"; DEAD="$DEAD $name"; }
           }
+          # As a person opens it: nothing switched on for pictures.
+          shot 0-real
           for t in 0.2 0.5 0.7 1.2 1.45 1.7; do shot "0-open-$t" -shots splash -shotAt $t -shotMode Build; done
           shot 0-open-played -shots splash -shotMode Admin
           shot 1-build   -shots focus -shotMode Build
@@ -121,6 +130,8 @@ jobs:
           shot d16-review -shots focus -shotMode Build -shotReview 1
           shot d20-signoff -shots modes -shotMode Build -shotSignOff 1
           ls -la shots
+          # A picture of the Home Screen is a crash: fail, so nobody ships it.
+          [ -z "$DEAD" ] || { echo "Not running after:$DEAD"; exit 1; }
 
       - name: Photograph the watch app
         continue-on-error: true
