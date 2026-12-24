@@ -140,7 +140,9 @@ jobs:
         timeout-minutes: 8
         run: |
           WAPP=$(find dd/Build/Products -maxdepth 2 -path "*watchsimulator*" -name "SimpleComplexWatch.app" | head -1)
-          W=$(xcrun simctl list devices available | grep -E "Apple Watch" | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          # 46mm: the size the App Store takes (416 by 496).
+          xcrun simctl list devices available | grep "Apple Watch"
+          W=$( (xcrun simctl list devices available | grep -E "Apple Watch.*46mm" || xcrun simctl list devices available | grep "Apple Watch") | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}" )
           echo "watch: $W app: $WAPP"
           xcrun simctl boot "$W"
           xcrun simctl bootstatus "$W" -b
