@@ -11,7 +11,10 @@ struct SimpleComplexApp: App {
             FocusView()
                 .environment(app)
                 #if DEBUG
+                .overlay { if Shots.screen == nil { Splash() } }
                 .overlay { if Shots.screen == "glance" { GlanceGallery() } }
+                #else
+                .overlay { Splash() }
                 #endif
         }
         .modelContainer(Store.container)
