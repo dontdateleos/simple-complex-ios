@@ -43,7 +43,7 @@ struct ModesSheet: View {
                     Text("Modes, tasks, habits and your time history are kept in your private iCloud, so a new phone picks them up.")
                 }
                 Section("Follow your iPhone Focus") {
-                    Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → simple complex → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
+                    Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → Dot Points → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
                         .font(.subheadline)
                     Text("To do it the other way round, make a shortcut that runs Set Focus and then this app's Start Mode action. Ask Siri for it, or put it on your Action button.")
                         .font(.subheadline).foregroundStyle(Color.mute)

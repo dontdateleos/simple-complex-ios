@@ -169,7 +169,7 @@ struct CalendarSection: View {
                     }
                 }
             if denied {
-                Text("Calendar access is off. Turn it on in Settings → Apps → simple complex → Calendars.")
+                Text("Calendar access is off. Turn it on in Settings → Apps → Dot Points → Calendars.")
                     .font(.subheadline).foregroundStyle(Color.mute)
             }
             if enabled && CalendarSwitch.authorized {

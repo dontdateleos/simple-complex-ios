@@ -539,7 +539,7 @@ final class GrokLink {
         }
 
         return [
-            "app": "simple complex",
+            "app": "Dot Points",
             "color_swatches": Palette.swatches,
             "schema_version": 3,
             "generated_at": iso.string(from: now),
@@ -583,9 +583,9 @@ final class GrokLink {
         let base = Backend.url.absoluteString + "/rest/v1/rpc"
         let headers = "Headers: apikey: \(Backend.anonKey) and Content-Type: application/json"
         var s = """
-        # Briefing: you can see and suggest changes to my simple complex app
+        # Briefing: you can see and suggest changes to my Dot Points app
 
-        simple complex is my iPhone app for switching between modes (like Work, Build, Admin, Off). Each mode has its own task list and projects, and a clock logs my time in each. You help me plan: what to work on, in which mode, and how my time is going. You only ever suggest. Every suggestion waits in the app until I tap Add or Let go.
+        Dot Points is my iPhone app for switching between modes (like Work, Build, Admin, Off). Each mode has its own task list and projects, and a clock logs my time in each. You help me plan: what to work on, in which mode, and how my time is going. You only ever suggest. Every suggestion waits in the app until I tap Add or Let go.
 
         My key: \(key)
         Keep it to yourself. Every call below is a POST with these headers:

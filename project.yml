@@ -27,18 +27,18 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+        INFOPLIST_KEY_CFBundleDisplayName: Dot Points
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: simple complex
+        CFBundleDisplayName: Dot Points
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
-        NSCalendarsFullAccessUsageDescription: simple complex reads your calendar to switch modes when an event starts. Nothing leaves your phone.
-        NSLocationWhenInUseUsageDescription: simple complex uses your location to save a place, like your gym or office, so arriving there can switch modes.
-        NSLocationAlwaysAndWhenInUseUsageDescription: simple complex switches mode when you arrive at a place you saved, and stops the clock when you leave, even with the app closed. Your location stays on your phone.
+        NSCalendarsFullAccessUsageDescription: Dot Points reads your calendar to switch modes when an event starts. Nothing leaves your phone.
+        NSLocationWhenInUseUsageDescription: Dot Points uses your location to save a place, like your gym or office, so arriving there can switch modes.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Dot Points switches mode when you arrive at a place you saved, and stops the clock when you leave, even with the app closed. Your location stays on your phone.
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [remote-notification]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -73,11 +73,11 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex.widgets
         TARGETED_DEVICE_FAMILY: "1"
-        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+        INFOPLIST_KEY_CFBundleDisplayName: Dot Points
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleDisplayName: simple complex
+        CFBundleDisplayName: Dot Points
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -98,14 +98,14 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex.watchkitapp
-        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+        INFOPLIST_KEY_CFBundleDisplayName: Dot Points
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES
     info:
       path: Watch/Info.plist
       properties:
-        CFBundleDisplayName: simple complex
+        CFBundleDisplayName: Dot Points
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
@@ -127,12 +127,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex.watchkitapp.widgets
-        INFOPLIST_KEY_CFBundleDisplayName: simple complex
+        INFOPLIST_KEY_CFBundleDisplayName: Dot Points
         TARGETED_DEVICE_FAMILY: "4"
     info:
       path: WatchWidgets/Info.plist
       properties:
-        CFBundleDisplayName: simple complex
+        CFBundleDisplayName: Dot Points
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
