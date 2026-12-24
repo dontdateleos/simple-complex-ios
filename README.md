@@ -54,3 +54,9 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 The code hasn't been compiled. The likely spots are newer APIs: FoundationModels in `Sorter.swift`, the Focus Filter in `FocusAndShortcuts.swift`, and Swift concurrency warnings around `@MainActor`. The quickest fix is to open this folder in Claude Code and ask it to run
 `xcodebuild -scheme SimpleComplex -destination 'generic/platform=iOS' build`
 and fix the errors until it builds.
+
+## Name
+
+The app is Dot Points (it was simple complex, then briefly Blocked Out). On the App Store it is "Dot Points: Focus Day Planner". The icon is the fan, five petals, cream on black. Identifiers keep the old name: the bundle id `com.jordandf.simplecomplex`, the app group, the targets and the `sc_` database names.
+
+The app opens on `App/Splash.swift`: on black, the fan's five petals open, the name comes up with its orange dot, then it fades. It is skipped in screenshot mode and stands still under Reduce Motion.
