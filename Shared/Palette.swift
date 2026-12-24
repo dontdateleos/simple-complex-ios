@@ -54,6 +54,12 @@ enum Palette {
         return 0.299 * r + 0.587 * g + 0.114 * b > 160
     }
 
+    /// A project's shade of its mode colour: the first is the colour itself, later ones step toward the paper. Nil is time with no project.
+    static func shade(_ hex: String, _ index: Int?) -> Color {
+        guard let index else { return Color(hex: hex).mix(with: .paper, by: 0.78) }
+        return Color(hex: hex).mix(with: .paper, by: [0, 0.42, 0.22, 0.6][index % 4])
+    }
+
     /// Text colour that reads on top of a mode colour.
     static func on(_ hex: String) -> Color { isLight(hex) ? Color(hex: "#1D1C1A") : .white }
 

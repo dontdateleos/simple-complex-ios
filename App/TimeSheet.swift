@@ -10,6 +10,7 @@ struct TimeSheet: View {
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Query(sort: \Session.start, order: .reverse) private var sessions: [Session]
     @Query private var tasks: [TaskItem]
+    @Query(sort: \Project.order) private var projects: [Project]
     @State private var filter: UUID?
     @State private var tick = 0
     @State private var editing: TimeEditTarget?
@@ -47,6 +48,41 @@ struct TimeSheet: View {
     private func name(_ id: UUID) -> String { modes.first { $0.id == id }?.name ?? "Deleted mode" }
     private func isRest(_ id: UUID) -> Bool { modes.first { $0.id == id }?.isRest ?? false }
 
+    // MARK: Projects
+
+    private struct Part: Identifiable {
+        let id: String
+        let name: String
+        let detail: String
+        let color: Color
+        let time: TimeInterval
+    }
+
+    /// A mode's time split into its projects, then what had none. Empty when no project got any.
+    private func parts(_ m: Mode, _ spans: [Span]) -> [Part] {
+        let mine = projects.filter { $0.modeID == m.id }
+        let here = spans.filter { $0.modeID == m.id }
+        var out: [Part] = []
+        for (i, p) in mine.enumerated() {
+            let t = here.filter { $0.projectID == p.id }.reduce(0) { $0 + $1.duration }
+            guard t > 0 else { continue }
+            let detail = p.goal.isEmpty ? "" : "\(fmt(Clock.projectTotal(p.id, ever: true, ctx))) so far · \(p.goal)"
+            out.append(Part(id: p.id.uuidString, name: p.name, detail: detail, color: Palette.shade(m.colorHex, i), time: t))
+        }
+        guard !out.isEmpty else { return [] }
+        let rest = here.reduce(0) { $0 + $1.duration } - out.reduce(0) { $0 + $1.time }
+        if rest >= 60 { out.append(Part(id: "none", name: "No project", detail: "", color: Palette.shade(m.colorHex, nil), time: rest)) }
+        return out
+    }
+
+    /// A stretch's colour on a day strip: its project's shade, or the plain mode colour on days with no project time.
+    private func shade(_ s: Span, among spans: [Span]) -> Color {
+        guard let m = modes.first(where: { $0.id == s.modeID }) else { return color(s.modeID) }
+        let mine = projects.filter { $0.modeID == m.id }.map(\.id)
+        guard spans.contains(where: { $0.modeID == m.id && $0.projectID.map(mine.contains) == true }) else { return color(m.id) }
+        return Palette.shade(m.colorHex, s.projectID.flatMap { mine.firstIndex(of: $0) })
+    }
+
     // MARK: Today
 
     private var today: some View {
@@ -62,7 +98,7 @@ struct TimeSheet: View {
                 .padding(.bottom, 14)
 
             let gaps = FixTime.gaps(spans)
-            DayStrip(spans: spans, day: .now, color: color, height: 52, showNow: true, gaps: gaps)
+            DayStrip(spans: spans, day: .now, color: { shade($0, among: spans) }, height: 52, showNow: true, gaps: gaps)
             HStack {
                 Text("12am"); Spacer(); Text("6am"); Spacer(); Text("12pm"); Spacer(); Text("6pm"); Spacer(); Text("12am")
             }
@@ -92,6 +128,8 @@ struct TimeSheet: View {
                 ForEach(modes) { m in
                     let t = totals[m.id] ?? 0
                     let target = TimeInterval(m.targetMinutes * 60)
+                    let split = parts(m, spans)
+                    VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
                         RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 14, height: 14)
                         VStack(alignment: .leading, spacing: 6) {
@@ -99,9 +137,25 @@ struct TimeSheet: View {
                                 Text(m.name)
                                 if target > 0 { Text("· target \(fmt(target))").font(.subheadline).foregroundStyle(Color.mute) }
                             }
-                            Bar(value: target > 0 ? t / target : t / maxT, color: Color(hex: m.colorHex))
+                            Bar(value: target > 0 ? t / target : t / maxT, color: Color(hex: m.colorHex),
+                                parts: split.map { ($0.color, $0.time) })
                         }
                         Text(t > 0 ? fmt(t) : "–").font(.headline).monospacedDigit()
+                    }
+                    ForEach(split) { p in
+                        HStack(alignment: .firstTextBaseline, spacing: 9) {
+                            RoughCircle().fill(p.color).frame(width: 9, height: 9)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name)
+                                if !p.detail.isEmpty { Text(p.detail).font(.footnote).foregroundStyle(Color.mute) }
+                            }
+                            Spacer()
+                            Text(fmt(p.time)).foregroundStyle(Color.mute).monospacedDigit()
+                        }
+                        .font(.subheadline)
+                        .padding(.leading, 26)
+                        .accessibilityElement(children: .combine)
+                    }
                     }
                 }
             }
@@ -112,9 +166,9 @@ struct TimeSheet: View {
                     Button { edit(s, among: spans) } label: {
                     HStack(spacing: 12) {
                         RoughCircle().fill(color(s.modeID)).frame(width: 10, height: 10)
-                        Text(name(s.modeID))
+                        Text(name(s.modeID) + (projects.first { $0.id == s.projectID }.map { " · \($0.name)" } ?? "")).lineLimit(1)
                         Spacer()
-                        Text("\(s.start.formatted(date: .omitted, time: .shortened))–\(s.live ? "now" : s.end.formatted(date: .omitted, time: .shortened)) · \(fmt(s.duration))")
+                        Text("\(s.start.formatted(date: .omitted, time: .shortened))–\(s.live && s.id == spans.last?.id ? "now" : s.end.formatted(date: .omitted, time: .shortened)) · \(fmt(s.duration))")
                             .font(.subheadline).foregroundStyle(Color.mute).monospacedDigit()
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
                     }
@@ -136,7 +190,11 @@ struct TimeSheet: View {
         let sorted = spans.sorted { $0.start < $1.start }
         guard let i = sorted.firstIndex(where: { $0.id == s.id }) else { return }
         let lower = i > 0 ? sorted[i - 1].end : Calendar.current.startOfDay(for: s.start)
-        if s.live { editing = .live(since: s.start, lower: lower); return }
+        // The running stretch moves as one, even when it has changed project partway.
+        if s.live, let first = sorted.firstIndex(where: \.live) {
+            editing = .live(since: sorted[first].start, lower: first > 0 ? sorted[first - 1].end : Calendar.current.startOfDay(for: s.start))
+            return
+        }
         let upper = i + 1 < sorted.count ? sorted[i + 1].start : min(.now, Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: s.start))!)
         guard let saved = sessions.first(where: { $0.id == s.id }) else { return }
         editing = .session(saved, lower: lower, upper: upper)
@@ -285,7 +343,7 @@ struct TimeSheet: View {
                             .foregroundStyle(Color.mute).monospacedDigit()
                     }
                     if !sp.isEmpty {
-                        DayStrip(spans: sp, day: d, color: color, height: 18, showNow: false)
+                        DayStrip(spans: sp, day: d, color: { shade($0, among: sp) }, height: 18, showNow: false)
                         FlowRow(items: byMode.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }) { k, v in
                             HStack(spacing: 6) { RoughCircle().fill(color(k)).frame(width: 9, height: 9); Text("\(name(k)) \(fmt(v))") }
                                 .font(.subheadline).foregroundStyle(Color.mute)
@@ -343,7 +401,7 @@ struct TimeSheet: View {
 struct DayStrip: View {
     let spans: [Span]
     let day: Date
-    let color: (UUID) -> Color
+    let color: (Span) -> Color
     let height: CGFloat
     let showNow: Bool
     var gaps: [FixTime.Gap] = []
@@ -359,7 +417,7 @@ struct DayStrip: View {
                         .offset(x: g.size.width * gap.start.timeIntervalSince(d0) / 86400)
                 }
                 ForEach(spans) { s in
-                    color(s.modeID)
+                    color(s)
                         .frame(width: max(g.size.width * s.duration / 86400, 2))
                         .offset(x: g.size.width * s.start.timeIntervalSince(d0) / 86400)
                 }
@@ -377,11 +435,22 @@ struct DayStrip: View {
 struct Bar: View {
     let value: Double
     let color: Color
+    /// The filled part in slices, for a mode split into projects.
+    var parts: [(Color, TimeInterval)] = []
     var body: some View {
         GeometryReader { g in
+            let filled = g.size.width * min(max(value, 0), 1)
+            let sum = max(parts.reduce(0) { $0 + $1.1 }, 1)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.card)
-                Capsule().fill(color).frame(width: g.size.width * min(max(value, 0), 1))
+                if parts.isEmpty {
+                    Capsule().fill(color).frame(width: filled)
+                } else {
+                    HStack(spacing: 0) {
+                        ForEach(parts.indices, id: \.self) { i in parts[i].0.frame(width: filled * parts[i].1 / sum) }
+                    }
+                    .clipShape(Capsule())
+                }
             }
         }
         .frame(height: 10)

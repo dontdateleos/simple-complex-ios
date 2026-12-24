@@ -56,6 +56,8 @@ struct TimeEditSheet: View {
     @State private var start = Date.now
     @State private var end = Date.now
     @State private var mode: UUID?
+    @Query(sort: \Project.order) private var projects: [Project]
+    @State private var project: UUID?
 
     private var bounds: (Date, Date) {
         switch target {
@@ -88,7 +90,7 @@ struct TimeEditSheet: View {
                 if !isLive {
                     FlowLayout(spacing: 8) {
                         ForEach(modes) { m in
-                            Button { mode = m.id } label: {
+                            Button { if mode != m.id { mode = m.id; project = nil } } label: {
                                 HStack(spacing: 6) {
                                     RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 10, height: 10)
                                         .overlay(RoughCircle().stroke(Color.line))
@@ -101,6 +103,24 @@ struct TimeEditSheet: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(mode == m.id ? .isSelected : [])
+                        }
+                    }
+                    // Which project it was, when the mode has some.
+                    let mine = projects.filter { $0.modeID == mode }
+                    if !mine.isEmpty {
+                        FlowLayout(spacing: 8) {
+                            ForEach([(UUID?.none, "No project")] + mine.map { (Optional($0.id), $0.name) }, id: \.0) { id, title in
+                                Button { project = id } label: {
+                                    Text(title)
+                                        .font(.subheadline)
+                                        .padding(.horizontal, 14).frame(minHeight: 40)
+                                        .foregroundStyle(project == id ? Color.paper : Color.mute)
+                                        .background(project == id ? Color.ink : Color.clear, in: Capsule())
+                                        .overlay(Capsule().stroke(project == id ? Color.clear : Color.line))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(project == id ? .isSelected : [])
+                            }
                         }
                     }
                 }
@@ -140,6 +160,7 @@ struct TimeEditSheet: View {
             mode = Clock.suggestedNext(after: UUID(), at: g.start, ctx)?.id ?? modes.first?.id
         case .session(let s, _, _):
             start = s.start; end = s.end; mode = s.modeID
+            project = projects.contains { $0.id == s.projectID } ? s.projectID : nil
         case .live(let since, _):
             start = since; end = .now; mode = Clock.activeModeID
         }
@@ -149,9 +170,9 @@ struct TimeEditSheet: View {
         guard let mode else { return }
         switch target {
         case .gap:
-            ctx.insert(Session(modeID: mode, start: start, end: end))
+            ctx.insert(Session(modeID: mode, start: start, end: end, projectID: project))
         case .session(let s, _, _):
-            s.start = start; s.end = end; s.modeID = mode
+            s.start = start; s.end = end; s.modeID = mode; s.projectID = project
         case .live:
             Clock.runningSince = start
             Clock.touch()

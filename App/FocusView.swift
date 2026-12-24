@@ -112,6 +112,8 @@ struct FocusView: View {
                 showModes = screen == "modes"
                 showWrap = screen == "wrap"
                 showYear = screen == "year"
+                // After the mode settles, as changing mode clears the picked project.
+                if let f = Shots.filter { Task { try? await Task.sleep(for: .seconds(1)); projectFilter = projects.first { $0.name.lowercased() == f }?.id } }
                 if screen == "gap", let g = FixTime.gaps(Clock.spans(on: .now, ctx)).first { shotGap = .gap(g) }
                 return
             }
@@ -354,11 +356,14 @@ struct FocusView: View {
     private func progressLabel(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, goal: TimeInterval) -> some View {
         let n = running ? Clock.blockNumber(ctx) : 0
         let left = block - elapsed
+        let project = running ? projects.first { $0.id == app.projectID }?.name : nil
         return HStack {
-            Text(running ? String(format: "Block %02d", max(n, 1)) : "Today's goal")
+            Text(running ? String(format: "Block %02d", max(n, 1)) + (project.map { " · \($0)" } ?? "") : "Today's goal")
+                .lineLimit(1)
             Spacer()
             Text(running ? (left >= 0 ? "\(fmt(max(left, 60))) left" : "\(fmt(-left)) over") : "\(today < 60 ? "0m" : fmt(today)) of \(fmt(goal))" + (today >= goal ? " · done" : ""))
                 .monospacedDigit()
+                .fixedSize()
         }
         .font(.caption2.weight(.semibold))
         .tracking(2.5)
@@ -477,7 +482,7 @@ struct FocusView: View {
             .sorted { ($0.done ? 2 : $0.isFocus() ? 0 : 1, $0.createdAt) < ($1.done ? 2 : $1.isFocus() ? 0 : 1, $1.createdAt) }
         let cleared = inView.filter { $0.done && ($0.doneAt ?? .distantPast) >= today }.count
         let open = inView.filter { !$0.done }.count
-        let goal = modeProjects.first { $0.id == projectFilter }?.goal ?? ""
+        let picked = modeProjects.first { $0.id == projectFilter }
         let tint = Color(hex: m?.colorHex ?? "#2626D1")
         let onTint = Palette.on(m?.colorHex ?? "#2626D1")
 
@@ -491,6 +496,8 @@ struct FocusView: View {
             RecapBanner { showTime = true }
             WrapLink { showWrap = true }
 
+            if let m, !modeProjects.isEmpty { ProjectAsk(mode: m.id).id(m.id) }
+
             SuggestionCards()
 
             HabitStrip()
@@ -500,7 +507,7 @@ struct FocusView: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {
                             chip("All", selected: projectFilter == nil) { projectFilter = nil }
-                            ForEach(modeProjects) { p in chip(p.name, selected: projectFilter == p.id) { projectFilter = p.id } }
+                            ForEach(modeProjects) { p in chip(p.name, selected: projectFilter == p.id, live: app.runningSince != nil && app.projectID == p.id ? tint : nil) { projectFilter = p.id } }
                         }
                     }
                     .scrollIndicators(.hidden)
@@ -513,9 +520,7 @@ struct FocusView: View {
             }
             .padding(.top, 4)
 
-            if !goal.isEmpty {
-                Text(goal).font(.footnote).foregroundStyle(Color.mute).padding(.top, 12)
-            }
+            if let picked { ProjectHeader(project: picked).id(picked.id) }
 
             LazyVStack(spacing: 0) {
                 if projectFilter == nil && !modeProjects.isEmpty {
@@ -582,12 +587,12 @@ struct FocusView: View {
         .padding(.top, -28)
     }
 
-    /// "Website · Live by Friday        1 of 3". Tapping it filters to the project.
+    /// "Website · 7h 10m this week        1 of 3", or its goal until it has time. Tapping it filters to the project.
     private func projectHeading(_ p: Project, done: Int, of total: Int) -> some View {
         Button { projectFilter = p.id } label: {
             HStack(alignment: .firstTextBaseline) {
-                (Text(p.name).fontWeight(.bold) + Text(p.goal.isEmpty ? "" : " · " + p.goal).foregroundColor(Color.mute))
-                    .lineLimit(1)
+                Text(p.name).fontWeight(.bold).lineLimit(1)
+                ProjectWeek(id: p.id, fallback: p.goal).foregroundStyle(Color.mute).monospacedDigit().lineLimit(1)
                 Spacer()
                 Text("\(done) of \(total)").foregroundStyle(Color.mute).monospacedDigit()
             }
@@ -600,9 +605,17 @@ struct FocusView: View {
         .accessibilityLabel("\(p.name), \(done) of \(total) done. Show only this project.")
     }
 
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    /// `live` is the mode's colour when the clock is counting toward this project: a small dot says so.
+    private func chip(_ title: String, selected: Bool, live: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
+            HStack(spacing: 7) {
+                if let live {
+                    RoughCircle().fill(live).frame(width: 9, height: 9)
+                        .overlay(RoughCircle().stroke(selected ? Color.paper : Color.clear, lineWidth: 1.5))
+                        .accessibilityLabel("Counting time")
+                }
+                Text(title)
+            }
                 .font(.subheadline)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 40)

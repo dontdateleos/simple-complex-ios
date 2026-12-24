@@ -24,6 +24,10 @@ enum Shots {
     /// `-shotSideways 1`: the phone on its side.
     static var sideways: Bool { arg("-shotSideways") == "1" }
 
+    /// `-shotFilter <project>`: pick this project's chip. `-shotProject <project>`: the running clock counts toward it.
+    /// `-shotAsk 1`: a stretch with no project, for "Was this Website?". `-shotSplit 1`: today's Build split between projects.
+    static var filter: String? { arg("-shotFilter")?.lowercased() }
+
     static func seed(_ ctx: ModelContext) {
         try? ctx.delete(model: TaskItem.self)
         try? ctx.delete(model: Session.self)
@@ -103,13 +107,13 @@ enum Shots {
 
         // Sessions: a made-up day, repeated with small changes over the last nine days.
         let cal = Calendar.current
-        func session(_ m: Mode, day: Int, _ h: Int, _ min: Int, minutes: Int) {
+        func session(_ m: Mode, day: Int, _ h: Int, _ min: Int, minutes: Int, _ p: Project? = nil) {
             let d0 = cal.startOfDay(for: cal.date(byAdding: .day, value: -day, to: now)!)
             let start = cal.date(bySettingHour: h, minute: min, second: 0, of: d0)!
             var end = start.addingTimeInterval(TimeInterval(minutes * 60))
             if start >= now.addingTimeInterval(-120) { return }
             if end > now.addingTimeInterval(-60) { end = now.addingTimeInterval(-60) }
-            ctx.insert(Session(modeID: m.id, start: start, end: end))
+            ctx.insert(Session(modeID: m.id, start: start, end: end, projectID: p?.id))
         }
         for day in 0...9 {
             let d = cal.date(byAdding: .day, value: -day, to: now)!
@@ -120,8 +124,12 @@ enum Shots {
                 session(admin, day: day, 11, 50, minutes: 20 + (day * 7) % 25)
             }
             session(off, day: day, 12, 30, minutes: 40)
-            session(build, day: day, 13, 30, minutes: 65 + (day * 23) % 70)
+            session(build, day: day, 13, 30, minutes: 40 + (day * 23) % 50, site)
+            session(build, day: day, 15, 0, minutes: 25, letter)
             if !weekend { session(work, day: day, 15, 30, minutes: 50 + (day * 11) % 40) }
+        }
+        if arg("-shotAsk") == "1" {
+            ctx.insert(Session(modeID: build.id, start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-300)))
         }
         // Further back: a day a mode, for the year in dots.
         let longAgo = min(cal.ordinality(of: .day, in: .year, for: now) ?? 1, 360)
@@ -169,6 +177,25 @@ enum Shots {
 
         let wanted = (arg("-shotMode") ?? "Build").lowercased()
         Clock.activeModeID = (modes.first { $0.name.lowercased() == wanted } ?? build).id
+        Store.defaults.removeObject(forKey: "projectMarks")
+        Clock.runningSince = nil
+        if arg("-shotSplit") == "1" {
+            // Through the real clock: Website 30m then Newsletter 20m in one stint, then a second stint that
+            // picks up Newsletter by itself, changes to Website a minute in, and back to Newsletter 12 minutes ago.
+            for s in (try? ctx.fetch(FetchDescriptor<Session>())) ?? [] where cal.isDateInToday(s.start) && s.modeID == build.id { ctx.delete(s) }
+            let ago = { (m: Double) in now.addingTimeInterval(-m * 60) }
+            Clock.start(build.id, ctx, from: ago(150))
+            Clock.count(site.id, in: build.id, at: ago(149), ctx)
+            Clock.count(letter.id, in: build.id, at: ago(120), ctx)
+            Clock.pause(ctx, at: ago(100))
+            Clock.start(build.id, ctx, from: ago(42))
+            Clock.count(site.id, in: build.id, at: ago(41), ctx)
+            Clock.count(letter.id, in: build.id, at: ago(12), ctx)
+            return
+        }
+        if let p = arg("-shotProject")?.lowercased(), let project = [site, letter].first(where: { $0.name.lowercased() == p }) {
+            Clock.count(project.id, in: project.modeID, ctx)
+        }
         if let m = arg("-shotRunning").flatMap(Int.init) {
             Clock.runningSince = now.addingTimeInterval(TimeInterval(-m * 60 - 17))
         } else {

@@ -13,7 +13,7 @@ jobs:
   shots:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[shots]')
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
 
@@ -85,6 +85,12 @@ jobs:
           shot 20-signoff -shots modes -shotMode Build -shotSignOff 1
           shot 21-glance -shots glance -shotMode Build -shotRunning 42
           shot 22-glance -shots glance -shotMode Admin -shotRunning 12
+          shot 29-project  -shots focus -shotMode Build -shotRunning 12 -shotFilter Website
+          shot 30-counting -shots focus -shotMode Build -shotRunning 42 -shotProject Website
+          shot 31-ask      -shots focus -shotMode Build -shotAsk 1
+          shot 32-split    -shots time -shotMode Build -shotSplit 1
+          shot 35-switched -shots focus -shotMode Build -shotSplit 1
+          shot 33-picked   -shots focus -shotMode Build -shotRunning 42 -shotProject Website -shotFilter Website
           shot 23-sideways -shots focus -shotMode Build -shotRunning 42 -shotSideways 1
           shot 24-sideways -shots focus -shotMode Admin -shotRunning 12 -shotSideways 1
           shot 25-sideways -shots focus -shotMode Work -shotRunning 71 -shotSideways 1
@@ -92,6 +98,7 @@ jobs:
           # Off since 12:41, whatever time it is now: a wide time with a 4 straight after the colon.
           since=$(( (10#$(date +%H) * 60 + 10#$(date +%M) - 761 + 1440) % 1440 ))
           shot 27-sideways -shots focus -shotMode Off -shotRunning $since -shotSideways 1
+          shot 34-sideways -shots focus -shotMode Build -shotRunning 42 -shotProject Website -shotSideways 1
           shot 28-sideways -shots focus -shotMode Build -shotRunning 42 -shotView Admin -shotSideways 1
           # The same screens in dark mode.
           xcrun simctl ui "$UDID" appearance dark
@@ -99,6 +106,8 @@ jobs:
           shot d1-build   -shots focus -shotMode Build
           shot d2-work    -shots focus -shotMode Work -shotRunning 23
           shot d3-time    -shots time -shotMode Build
+          shot d17-split  -shots time -shotMode Build -shotSplit 1
+          shot d18-ask    -shots focus -shotMode Build -shotAsk 1
           shot d4-capture -shots capture -shotMode Build
           shot d5-modes   -shots modes -shotMode Build
           shot d6-off     -shots focus -shotMode Off

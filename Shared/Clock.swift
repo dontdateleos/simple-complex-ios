@@ -10,6 +10,7 @@ struct Span: Identifiable {
     let start: Date
     let end: Date
     let live: Bool
+    var projectID: UUID? = nil
     var duration: TimeInterval { end.timeIntervalSince(start) }
 }
 
@@ -79,7 +80,7 @@ enum Clock {
         if isRunning && activeModeID == id { changed(ctx); return }
         endSession(ctx)
         activeModeID = id
-        runningSince = .now
+        begin(id, at: .now, ctx)
         changed(ctx)
     }
 
@@ -90,7 +91,7 @@ enum Clock {
         let at = min(from, .now)
         endSession(ctx, at: max(at, runningSince ?? at))
         activeModeID = id
-        runningSince = at
+        begin(id, at: at, ctx)
         changed(ctx)
     }
 
@@ -116,19 +117,98 @@ enum Clock {
         else if let id = activeModeID ?? Store.modes(ctx).first?.id { start(id, ctx) }
     }
 
-    /// Saves the running stretch as sessions, split at midnight. Stretches under 30 seconds are dropped.
+    // MARK: Projects
+
+    /// From this moment the running clock counts toward this project (nil: just the mode).
+    private struct Mark: Codable {
+        var project: UUID?
+        var from: Date
+    }
+
+    /// The projects the running clock has counted toward, oldest first. Changing project adds one and leaves the timer alone.
+    private static var marks: [Mark] {
+        get { d.data(forKey: "projectMarks").flatMap { try? JSONDecoder().decode([Mark].self, from: $0) } ?? [] }
+        set { d.set(try? JSONEncoder().encode(newValue), forKey: "projectMarks") }
+    }
+
+    /// The project the running clock is counting toward now.
+    static var projectID: UUID? { isRunning ? marks.last?.project : nil }
+
+    /// The project a mode was last on, which it picks up again next time.
+    private static func remembered(_ mode: UUID, _ ctx: ModelContext) -> UUID? {
+        guard let id = d.string(forKey: "project.\(mode.uuidString)").flatMap(UUID.init(uuidString:)) else { return nil }
+        return Store.projects(ctx).contains { $0.id == id && $0.modeID == mode } ? id : nil
+    }
+
+    private static func begin(_ mode: UUID, at: Date, _ ctx: ModelContext) {
+        runningSince = at
+        marks = [Mark(project: remembered(mode, ctx), from: at)]
+    }
+
+    /// Count time toward a project, starting the clock in its mode if it isn't there already. Nil goes back to just the mode.
+    static func count(_ project: UUID?, in mode: UUID, at: Date = .now, _ ctx: ModelContext) {
+        d.set(project?.uuidString, forKey: "project.\(mode.uuidString)")
+        guard isRunning && activeModeID == mode else { start(mode, ctx); return }
+        touch()
+        var m = marks.isEmpty ? [Mark(project: nil, from: runningSince ?? .now)] : marks
+        let last = m[m.count - 1]
+        guard last.project != project else { return }
+        let age = at.timeIntervalSince(max(last.from, runningSince ?? last.from))
+        // A quick change of mind replaces the last pick, and picking one in the first five minutes covers those minutes.
+        if age < 30 || (last.project == nil && age < 300) {
+            m[m.count - 1].project = project
+            if m.count > 1 && m[m.count - 2].project == project { m.removeLast() }
+        } else {
+            m.append(Mark(project: project, from: at))
+        }
+        marks = m
+        changed(ctx)
+    }
+
+    /// A project is being deleted: its time stays in the mode, without a project.
+    static func forget(project id: UUID, _ ctx: ModelContext) {
+        for s in (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.projectID == id }))) ?? [] { s.projectID = nil }
+        marks = marks.map { Mark(project: $0.project == id ? nil : $0.project, from: $0.from) }
+    }
+
+    /// The running stretch cut into its projects, up to `end`.
+    private static func pieces(until end: Date) -> [(project: UUID?, start: Date, end: Date)] {
+        guard let since = runningSince else { return [] }
+        let m = marks
+        guard !m.isEmpty else { return end > since ? [(nil, since, end)] : [] }
+        return m.indices.compactMap { i in
+            let a = i == 0 ? since : max(m[i].from, since)
+            let b = i + 1 < m.count ? min(m[i + 1].from, end) : end
+            return b > a ? (m[i].project, a, b) : nil
+        }
+    }
+
+    /// Time per project over the last seven days, or ever, with the running clock included.
+    static func projectTotal(_ id: UUID, ever: Bool = false, _ ctx: ModelContext) -> TimeInterval {
+        let cal = Calendar.current
+        let from = ever ? Date.distantPast : cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: .now))!
+        let saved = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.projectID == id && $0.end > from }))) ?? []
+        return saved.reduce(0) { $0 + $1.end.timeIntervalSince(max($1.start, from)) }
+            + pieces(until: .now).filter { $0.project == id && $0.end > from }.reduce(0) { $0 + $1.end.timeIntervalSince(max($1.start, from)) }
+    }
+
+    /// Saves the running stretch as sessions, split by project and at midnight. Stretches under 30 seconds are dropped.
     static func endSession(_ ctx: ModelContext, at: Date = .now) {
         guard let start = runningSince, let mode = activeModeID else { return }
-        runningSince = nil
         let end = min(at, .now)
+        let parts = pieces(until: end)
+        runningSince = nil
+        marks = []
         guard end.timeIntervalSince(start) >= 30 else { return }
         let cal = Calendar.current
-        var a = start
-        while a < end {
-            let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: a))!
-            let b = min(end, next)
-            ctx.insert(Session(modeID: mode, start: a, end: b))
-            a = b
+        for p in parts {
+            var a = p.start
+            while a < p.end {
+                let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: a))!
+                let b = min(p.end, next)
+                ctx.insert(Session(modeID: mode, start: a, end: b, projectID: p.project))
+                a = b
+            }
         }
         try? ctx.save()
     }
@@ -156,11 +236,12 @@ enum Clock {
         let desc = FetchDescriptor<Session>(predicate: #Predicate { $0.start < e && $0.end > s },
                                             sortBy: [SortDescriptor(\.start)])
         var out = ((try? ctx.fetch(desc)) ?? []).map {
-            Span(id: $0.id, modeID: $0.modeID, start: max($0.start, s), end: min($0.end, e), live: false)
+            Span(id: $0.id, modeID: $0.modeID, start: max($0.start, s), end: min($0.end, e), live: false, projectID: $0.projectID)
         }
-        if let since = runningSince, let m = activeModeID {
-            let now = Date.now, st = max(since, s)
-            if now > st && st < e { out.append(Span(id: UUID(), modeID: m, start: st, end: min(now, e), live: true)) }
+        if let m = activeModeID {
+            for p in pieces(until: .now) where p.end > s && p.start < e {
+                out.append(Span(id: UUID(), modeID: m, start: max(p.start, s), end: min(p.end, e), live: true, projectID: p.project))
+            }
         }
         return out
     }
@@ -168,7 +249,13 @@ enum Clock {
     /// Which block of the day the running one is in its mode: 1 for the first, counting earlier stints of 5 minutes or more.
     static func blockNumber(_ ctx: ModelContext) -> Int {
         guard let m = activeModeID, runningSince != nil else { return 0 }
-        return spans(on: .now, ctx).filter { $0.modeID == m && !$0.live && $0.duration >= 300 }.count + 1
+        // Stretches that touch are one stint that changed project partway.
+        var stints: [(start: Date, end: Date)] = []
+        for s in spans(on: .now, ctx) where s.modeID == m && !s.live {
+            if let last = stints.last, abs(s.start.timeIntervalSince(last.end)) < 1 { stints[stints.count - 1].end = s.end }
+            else { stints.append((s.start, s.end)) }
+        }
+        return stints.filter { $0.end.timeIntervalSince($0.start) >= 300 }.count + 1
     }
 
     static func totals(on day: Date, _ ctx: ModelContext) -> [UUID: TimeInterval] {

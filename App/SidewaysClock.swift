@@ -8,6 +8,7 @@ struct SidewaysClock: View {
     @Environment(AppModel.self) private var app
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Query(sort: \TaskItem.createdAt) private var tasks: [TaskItem]
+    @Query private var projects: [Project]
 
     /// The mode on screen, which can be one you're only looking at, as on the upright screen.
     private var mode: Mode? { modes.first { $0.id == app.shownID } ?? modes.first }
@@ -165,7 +166,8 @@ struct SidewaysClock: View {
         if let other = runningElsewhere { return "Today · clock is in \(other.name)" }
         if !running { return "Today" }
         if rest { return "When you stopped" }
-        return String(format: "Block %02d · ", max(Clock.blockNumber(ctx), 1)) + (left >= 0 ? "\(fmt(max(left, 60))) left" : "\(fmt(-left)) over")
+        let project = projects.first { $0.id == app.projectID }.map { "\($0.name) · " } ?? ""
+        return String(format: "Block %02d · ", max(Clock.blockNumber(ctx), 1)) + project + (left >= 0 ? "\(fmt(max(left, 60))) left" : "\(fmt(-left)) over")
     }
 
     /// The same rule as upright: stopped, a dot picks the mode; running, it only looks.

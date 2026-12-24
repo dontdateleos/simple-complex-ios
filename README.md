@@ -18,6 +18,7 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 | | |
 |---|---|
 | **Focus screen** | The mode's colour fills the top half, with a drifting blob (faster while the clock runs), a big timer, an "of 60m" block pill, play/pause, and ringed mode dots. Tap a dot or swipe sideways to switch. Tasks sit on the sheet below. |
+| **Project time** | Pick a project's chip, then **Count time here**. The timer and block carry on; only the time underneath is split. A mode picks up its last project next time. If you ticked one project's tasks in a stretch with no project, the app asks "Was this …?". Time shows each mode split into its projects. |
 | **Sideways** | Turn the phone and it becomes a desk clock: the time, your top task and the mode dots, with the mode's colour crossing the screen as the block runs. The screen stays on while it runs. |
 | **Rings** | Each dot's ring fills with today's time in that mode, toward its daily target or your block. |
 | **Tasks** | Tap the circle to tick, tap the text to edit, long-press to move or delete. Done tasks stay until midnight, then live on in History. |

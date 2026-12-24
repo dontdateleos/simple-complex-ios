@@ -26,6 +26,8 @@ final class AppModel {
     var activeID: UUID? = Clock.activeModeID
     var runningSince: Date? = Clock.runningSince
     var block: Int = Clock.blockMinutes
+    /// The project the running clock counts toward.
+    var projectID: UUID? = Clock.projectID
     var toast: String?
     /// The mode you're looking at, when it isn't the one the clock is running in. Browsing never moves the clock.
     var viewID: UUID?
@@ -39,6 +41,7 @@ final class AppModel {
         activeID = Clock.activeModeID
         runningSince = Clock.runningSince
         block = Clock.blockMinutes
+        projectID = Clock.projectID
     }
 
     func show(_ message: String) {

@@ -215,6 +215,7 @@ private struct ProjectRow: View {
                 if let ts = try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.projectID == id })) {
                     ts.forEach { $0.projectID = nil }
                 }
+                Clock.forget(project: id, ctx)
                 ctx.delete(project)
                 try? ctx.save()
             }

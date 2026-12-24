@@ -122,9 +122,12 @@ final class Session {
     var modeID: UUID = UUID()
     var start: Date = Date()
     var end: Date = Date()
+    /// The project inside the mode this time counts toward, if any.
+    var projectID: UUID?
 
-    init(modeID: UUID, start: Date, end: Date) {
+    init(modeID: UUID, start: Date, end: Date, projectID: UUID? = nil) {
         self.modeID = modeID
+        self.projectID = projectID
         self.start = start
         self.end = end
     }
