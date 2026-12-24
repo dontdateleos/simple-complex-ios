@@ -60,12 +60,13 @@ jobs:
           mkdir -p shots
           ONLY=$(printf %s "$PUSHED" | grep -oE "\[only [a-z0-9-]+\]" | head -1 | sed -E "s/^\[only |\]$//g") || true
           DEAD=""
+          ZONE=Australia/Brisbane
           shot() { # name, then launch arguments
             name=$1; shift
             # [only 0-] in the commit message: just the pictures whose names start with that.
             [[ -z "$ONLY" || $name == "$ONLY"* ]] || return 0
             xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
-            SIMCTL_CHILD_TZ=Australia/Brisbane xcrun simctl launch "$UDID" "$BID" "$@"
+            SIMCTL_CHILD_TZ=$ZONE xcrun simctl launch "$UDID" "$BID" "$@"
             sleep 7
             xcrun simctl io "$UDID" screenshot "shots/$name.png"
             xcrun simctl spawn "$UDID" launchctl list | grep "UIKitApplication:$BID\[" | grep -vq "^-" || { echo "::error::The app is not running after $name"; DEAD="$DEAD $name"; }
@@ -131,6 +132,16 @@ jobs:
           shot d15-empty  -shots focus -shotMode Off -shotEmpty 1
           shot d16-review -shots focus -shotMode Build -shotReview 1
           shot d20-signoff -shots modes -shotMode Build -shotSignOff 1
+          # The App Store's six (tools/frame.py frames them), in a time zone where it's just after five in the afternoon.
+          xcrun simctl ui "$UDID" appearance light
+          off=$((17 - 10#$(date -u +%H))); [ $off -le 14 ] || off=$((off - 24))
+          ZONE=$([ $off -ge 0 ] && echo "Etc/GMT-$off" || echo "Etc/GMT+$((-off))")
+          shot s-1 -shotStore 1 -shots focus -shotMode Build -shotRunning 42 -shotProject Website
+          shot s-2 -shotStore 1 -shots time -shotMode Build
+          shot s-3 -shotStore 1 -shots capture -shotMode Build
+          shot s-4 -shotStore 1 -shots modes -shotMode Build
+          shot s-5 -shotStore 1 -shots habit -shotMode Build
+          shot s-6 -shotStore 1 -shots year -shotMode Build
           ls -la shots
           # A picture of the Home Screen is a crash: fail, so nobody ships it.
           [ -z "$DEAD" ] || { echo "Not running after:$DEAD"; exit 1; }

@@ -16,6 +16,8 @@ enum Shots {
     }
 
     static var screen: String? { arg("-shots") }
+    /// `-shotStore 1`: for the App Store's pictures. A full day with no gaps, a list just sorted, and no suggestions waiting.
+    static var store: Bool { arg("-shotStore") == "1" }
     /// `-shotEvening 1`: pretend the day has ended (calmer colour, the wrap link).
     static var evening: Bool { arg("-shotEvening") == "1" }
     /// `-shotView <mode name>`: look at this mode while the clock runs in `-shotMode`.
@@ -161,6 +163,16 @@ enum Shots {
             session(build, day: day, 15, 0, minutes: 25, letter)
             if !weekend { session(work, day: day, 15, 30, minutes: 50 + (day * 11) % 40) }
         }
+        if store {
+            // Runs from 9:00 to 4:40, so the clock on the simulator should be after five.
+            try? ctx.save()
+            for s in (try? ctx.fetch(FetchDescriptor<Session>())) ?? [] where cal.isDateInToday(s.start) { ctx.delete(s) }
+            var at = 9 * 60
+            for (m, minutes, p) in [(work, 125, nil), (admin, 30, nil), (off, 45, nil), (build, 95, site), (build, 40, letter), (off, 15, nil), (work, 110, nil)] as [(Mode, Int, Project?)] {
+                session(m, day: 0, at / 60, at % 60, minutes: minutes, p)
+                at += minutes
+            }
+        }
         if arg("-shotAsk") == "1" {
             ctx.insert(Session(modeID: build.id, start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-300)))
         }
@@ -207,6 +219,8 @@ enum Shots {
                        payload: .init(mode: "Build", task_ids: Array(planIDs)),
                        note: "Your calendar is clear until 2pm, and Build is behind this week.", from_label: "Grok", created_at: nil),
         ]
+
+        if store { GrokLink.shared.suggestions = [] }
 
         let wanted = (arg("-shotMode") ?? "Build").lowercased()
         Clock.activeModeID = (modes.first { $0.name.lowercased() == wanted } ?? build).id
