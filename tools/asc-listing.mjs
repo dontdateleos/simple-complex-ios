@@ -4,6 +4,7 @@
 //   node tools/asc-listing.mjs apply    name, subtitle, description, keywords, links, category,
 //                                       age rating, price, availability, screenshots, the newest
 //                                       build and the notes for the reviewer
+//   node tools/asc-listing.mjs countries  takes the app off sale where LEAVE_OUT says
 //   node tools/asc-listing.mjs submit   sends the version to App Review (only when the owner says so)
 //   node tools/asc-listing.mjs release  puts an approved version on the App Store (the same)
 // The version is MARKETING_VERSION in project.yml. Taken from Print Run's tool of the same name.
@@ -186,12 +187,26 @@ async function price(appId) {
     included:[{ type:"appPrices", id:"${free}", attributes:{ startDate:null }, relationships:{ appPricePoint:{ data:{ type:"appPricePoints", id:free.id } } } }] });
   return "free"; }
 
+/* Mainland China wants two legal declarations (AI content, security) the owner hasn't made.
+   Take it out of here and out of this list once they have. */
+const LEAVE_OUT = ["CHN"];
+async function countries() {
+  const { app } = await find();
+  const av = (await api("GET", `/v1/apps/${app.id}/appAvailabilityV2`)).data;
+  let all = [], next = `/v2/appAvailabilities/${av.id}/territoryAvailabilities?include=territory&limit=200`;
+  while (next) { const r = await api("GET", next); all = all.concat(r.data || []); next = r.links?.next || null; }
+  for (const code of LEAVE_OUT) await step(`Not sold in ${code}`, async () => {
+    const t = all.find(x => x.relationships?.territory?.data?.id === code); if (!t) throw new Error("not found");
+    if (!t.attributes.available) return "already off";
+    await api("PATCH", `/v1/territoryAvailabilities/${t.id}`, { data:{ type:"territoryAvailabilities", id:t.id, attributes:{ available:false } } }); return "taken off"; });
+  console.log(`Countries on before this: ${all.filter(x => x.attributes.available).length} of ${all.length}`); }
+
 async function availability(appId) {
   const have = await api("GET", `/v1/apps/${appId}/appAvailabilityV2`).catch(e => { if (e.status === 404) return {}; throw e; });
   if (have.data) return "already set";
   let terr = [], next = "/v1/territories?limit=200";
   while (next) { const r = await api("GET", next); terr = terr.concat(r.data || []); next = r.links?.next || null; }
-  const items = terr.map((t, i) => ({ type:"territoryAvailabilities", id:`\${t${i}}`, attributes:{ available:true },
+  const items = terr.map((t, i) => ({ type:"territoryAvailabilities", id:`\${t${i}}`, attributes:{ available:!LEAVE_OUT.includes(t.id) },
     relationships:{ territory:{ data:{ type:"territories", id:t.id } } } }));
   await api("POST", "/v2/appAvailabilities", { data:{ type:"appAvailabilities", attributes:{ availableInNewTerritories:true },
       relationships:{ app:{ data:{ type:"apps", id:appId } }, territoryAvailabilities:{ data:items.map(i => ({ type:i.type, id:i.id })) } } }, included:items });
@@ -245,4 +260,4 @@ async function release() {
     return `now ${now.attributes.appStoreState || now.attributes.appVersionState}`; }); }
 
 const mode = process.argv[2] || "status";
-({ status, apply, submit, release })[mode]?.().catch(e => { console.error(e.message); process.exit(1); }).then(() => { if (failed) process.exitCode = 1; });
+({ status, apply, countries, submit, release })[mode]?.().catch(e => { console.error(e.message); process.exit(1); }).then(() => { if (failed) process.exitCode = 1; });

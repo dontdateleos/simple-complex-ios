@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "status, apply, submit or release"
+        description: "status, apply, countries, submit or release"
         required: true
         default: status
         type: choice
-        options: [status, apply, submit, release]
+        options: [status, apply, countries, submit, release]
 concurrency: appstore
 permissions:
   contents: read

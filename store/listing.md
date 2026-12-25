@@ -53,7 +53,7 @@ Support: https://thinkswim.com.au/dotpoints-support.html
 | Field | Value |
 | --- | --- |
 | Category | Productivity |
-| Price | Free, every country |
+| Price | Free, every country except mainland China (it needs two declarations first) |
 | Release | By hand, once approved |
 | Copyright | 2026 Thinkswim |
 | Contact | support@thinkswim.com.au |
