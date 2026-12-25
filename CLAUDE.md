@@ -1,4 +1,8 @@
-# simple complex (iOS)
+# Dot Points (iOS)
+
+Called simple complex until 24 December 2026. The targets, bundle ids, app group, `simplecomplex://` link and
+the `sc_` database names keep the old name: they are on people's phones, so they stay. The icon is the
+fan, drawn in `art/dotpoints-icon.svg`.
 
 Native SwiftUI app: switch between modes (Work, Build, Admin, Off), a task list per mode, and a clock that logs time per mode. See README.md for features and structure.
 

@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// Everything the app wants to ask or tell you, in one stack above the tasks: only one card shows, and the
-/// rest wait behind it. In order: wrapping up the day, "Was this Print Run?", Grok's suggestions, the week.
+/// rest wait behind it. In order: wrapping up the day, "Was this Website?", Grok's suggestions, the week.
 struct Deck: View {
     let mode: UUID?
     let openWrap: () -> Void

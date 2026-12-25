@@ -49,6 +49,8 @@ jobs:
           grep -q "BUILD SUCCEEDED" build.log
 
       - name: Take the screenshots
+        env:
+          PUSHED: ${{ github.event.head_commit.message }}
         run: |
           APP=$(find dd/Build/Products -maxdepth 2 -path "*iphonesimulator*" -name "SimpleComplex.app" | head -1)
           BID=com.jordandf.simplecomplex
@@ -56,22 +58,33 @@ jobs:
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           mkdir -p shots
+          ONLY=$(printf %s "$PUSHED" | grep -oE "\[only [a-z0-9-]+\]" | head -1 | sed -E "s/^\[only |\]$//g") || true
+          DEAD=""
+          ZONE=Australia/Brisbane
           shot() { # name, then launch arguments
             name=$1; shift
+            # [only 0-] in the commit message: just the pictures whose names start with that.
+            [[ -z "$ONLY" || $name == "$ONLY"* ]] || return 0
             xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
-            SIMCTL_CHILD_TZ=Australia/Brisbane xcrun simctl launch "$UDID" "$BID" "$@"
+            SIMCTL_CHILD_TZ=$ZONE xcrun simctl launch "$UDID" "$BID" "$@"
             sleep 7
             xcrun simctl io "$UDID" screenshot "shots/$name.png"
+            xcrun simctl spawn "$UDID" launchctl list | grep "UIKitApplication:$BID\[" | grep -vq "^-" || { echo "::error::The app is not running after $name"; DEAD="$DEAD $name"; }
             # A plain white screen is around 90 KB: nothing drawn yet. Say whether it was slow or stuck.
             for wait in 8 15; do
-              [ "$(stat -f%z "shots/$name.png")" -gt 95000 ] && return 0
-              case "$name" in *sideways*) return 0;; esac
+              [ "$(stat -f%z "shots/$name.png")" -gt 95000 ] && break
+              case "$name" in *sideways*|0-open*) break;; esac
               echo "::warning::$name was blank, waiting $wait s more"
               sleep $wait
               xcrun simctl io "$UDID" screenshot "shots/$name.png"
             done
-            [ "$(stat -f%z "shots/$name.png")" -gt 95000 ] || echo "::warning::$name is STILL blank: stuck, not slow"
+            [ "$(stat -f%z "shots/$name.png")" -gt 95000 ] || [[ $name == *sideways* || $name == 0-open* ]] || echo "::warning::$name is STILL blank: stuck, not slow"
           }
+          # As a person opens it: nothing switched on for pictures.
+          shot 0-real
+          shot 0-fold -shots fold
+          for t in 0.2 0.5 0.7 1.2 1.45 1.7; do shot "0-open-$t" -shots splash -shotAt $t -shotMode Build; done
+          shot 0-open-played -shots splash -shotMode Admin
           shot 1-build   -shots focus -shotMode Build
           shot 2-work    -shots focus -shotMode Work -shotRunning 23
           shot 3-time    -shots time -shotMode Build
@@ -92,6 +105,7 @@ jobs:
           shot 18-browse -shots focus -shotMode Build -shotRunning 42 -shotView Admin
           shot 19-share  -shots year -shotMode Build -shotShare 1
           shot 20-signoff -shots modes -shotMode Build -shotSignOff 1
+          shot 36-assistant -shots grok -shotMode Build
           shot 21-glance -shots glance -shotMode Build -shotRunning 42
           shot 22-glance -shots glance -shotMode Admin -shotRunning 12
           shot 29-project  -shots focus -shotMode Build -shotRunning 12 -shotFilter Website
@@ -128,14 +142,28 @@ jobs:
           shot d15-empty  -shots focus -shotMode Off -shotEmpty 1
           shot d16-review -shots focus -shotMode Build -shotReview 1
           shot d20-signoff -shots modes -shotMode Build -shotSignOff 1
+          # The App Store's six (tools/frame.py frames them), in a time zone where it's just after five in the afternoon.
+          xcrun simctl ui "$UDID" appearance light
+          off=$((17 - 10#$(date -u +%H))); [ $off -le 14 ] || off=$((off - 24))
+          ZONE=$([ $off -ge 0 ] && echo "Etc/GMT-$off" || echo "Etc/GMT+$((-off))")
+          shot s-1 -shotStore 1 -shots focus -shotMode Build -shotRunning 42 -shotProject Website
+          shot s-2 -shotStore 1 -shots time -shotMode Build
+          shot s-3 -shotStore 1 -shots capture -shotMode Build
+          shot s-4 -shotStore 1 -shots modes -shotMode Build
+          shot s-5 -shotStore 1 -shots habit -shotMode Build
+          shot s-6 -shotStore 1 -shots year -shotMode Build
           ls -la shots
+          # A picture of the Home Screen is a crash: fail, so nobody ships it.
+          [ -z "$DEAD" ] || { echo "Not running after:$DEAD"; exit 1; }
 
       - name: Photograph the watch app
         continue-on-error: true
         timeout-minutes: 8
         run: |
           WAPP=$(find dd/Build/Products -maxdepth 2 -path "*watchsimulator*" -name "SimpleComplexWatch.app" | head -1)
-          W=$(xcrun simctl list devices available | grep -E "Apple Watch" | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          # 46mm: the size the App Store takes (416 by 496).
+          xcrun simctl list devices available | grep "Apple Watch"
+          W=$( (xcrun simctl list devices available | grep -E "Apple Watch.*46mm" || xcrun simctl list devices available | grep "Apple Watch") | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}" )
           echo "watch: $W app: $WAPP"
           xcrun simctl boot "$W"
           xcrun simctl bootstatus "$W" -b

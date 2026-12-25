@@ -34,6 +34,10 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
+          # Apple turns away an upload whose app or extensions use UserDefaults without saying why.
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -path "*Build/Products*" -name SimpleComplex.app -type d | head -1)
+          n=$(find "$APP" -name PrivacyInfo.xcprivacy | tee /dev/stderr | wc -l)
+          [ "$n" -ge 4 ] || { echo "::error::Privacy files in the app: $n, wanted 4 (app, widget, watch app, watch widget)"; exit 1; }
 
       - name: Run the tests on a simulator
         run: |

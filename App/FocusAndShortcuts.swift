@@ -5,7 +5,7 @@ import SwiftData
 /// when that Focus turns on, switch to the chosen mode and, by default, start the clock.
 struct ModeFocusFilter: SetFocusFilterIntent {
     static var title: LocalizedStringResource = "Set mode"
-    static var description: IntentDescription? = IntentDescription("Switch simple complex to a mode when this Focus turns on.")
+    static var description: IntentDescription? = IntentDescription("Switch Dot Points to a mode when this Focus turns on.")
 
     @Parameter(title: "Mode") var mode: ModeEntity?
     @Parameter(title: "Start the clock", default: true) var startClock: Bool

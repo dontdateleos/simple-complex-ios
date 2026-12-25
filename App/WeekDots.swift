@@ -18,7 +18,7 @@ struct WeekDots: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline) {
-                Text(forSharing ? "My week in simple complex" : "Your week in dots")
+                Text(forSharing ? "My week in Dot Points" : "Your week in dots")
                 Spacer()
                 Text(range)
             }
@@ -127,7 +127,7 @@ struct WeekDots: View {
         )
         renderer.scale = 3
         let image = renderer.uiImage.map { Image(uiImage: $0) } ?? Image(systemName: "circle.grid.3x3.fill")
-        return ShareLink(item: image, preview: SharePreview("My week in simple complex", image: image)) {
+        return ShareLink(item: image, preview: SharePreview("My week in Dot Points", image: image)) {
             Label("Share", systemImage: "square.and.arrow.up")
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16).frame(minHeight: 44)

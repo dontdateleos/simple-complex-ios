@@ -108,7 +108,7 @@ enum Nudges {
         let name = Store.mode(current, ctx)?.name ?? "This mode"
         let next = Clock.suggestedNext(after: current, at: fire, ctx)
         let c = UNMutableNotificationContent()
-        // "Print Run, 1h" and "2 tasks done. Keep going, or switch to Admin?"
+        // "Website, 1h" and "2 tasks done. Keep going, or switch to Admin?"
         let project = Clock.projectID.flatMap { id in Store.projects(ctx).first { $0.id == id }?.name }
         let ticked = ((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == current && $0.done }))) ?? [])
             .filter { !$0.isHabit && ($0.doneAt ?? .distantPast) >= since }.count

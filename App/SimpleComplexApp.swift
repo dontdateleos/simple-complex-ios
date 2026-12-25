@@ -9,10 +9,14 @@ struct SimpleComplexApp: App {
     var body: some Scene {
         WindowGroup {
             FocusView()
-                .environment(app)
                 #if DEBUG
+                .overlay { if Shots.screen == nil || Shots.screen == "splash" { Splash(frozen: Shots.at) } }
                 .overlay { if Shots.screen == "glance" { GlanceGallery() } }
+                #else
+                .overlay { Splash() }
                 #endif
+                // After the overlays, or the opening can't see it and the app stops at launch.
+                .environment(app)
         }
         .modelContainer(Store.container)
     }
@@ -42,6 +46,11 @@ final class AppModel {
         runningSince = Clock.runningSince
         block = Clock.blockMinutes
         projectID = Clock.projectID
+    }
+
+    /// The mode colour, sinking a little toward ink after the day ends.
+    func flood(_ hex: String, _ now: Date = .now) -> Color {
+        Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: runningSince != nil))
     }
 
     func show(_ message: String) {

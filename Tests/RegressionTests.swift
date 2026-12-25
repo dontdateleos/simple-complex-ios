@@ -161,6 +161,8 @@ final class KeepingThingsTests: ClockCase {
         // What a new phone makes for itself, with an hour already logged in it.
         let w = Mode(name: "Work", colorHex: "#4A4744", order: 0), b = Mode(name: "Build", colorHex: "#2626D1", order: 1)
         ctx.insert(w); ctx.insert(b)
+        // Yours, from the old phone.
+        for m in [work!, build!] { ctx.insert(SimpleComplex.Session(modeID: m.id, start: ago(30 * 1440), end: ago(30 * 1440 - 60))) }
         ctx.insert(TaskItem(modeID: b.id, projectID: nil, title: "New"))
         ctx.insert(SimpleComplex.Session(modeID: b.id, start: ago(90), end: ago(30)))
         try ctx.save()
@@ -171,8 +173,38 @@ final class KeepingThingsTests: ClockCase {
         XCTAssertEqual(Set(Store.modes(ctx).map(\.id)), [work.id, build.id])
         XCTAssertEqual(Clock.activeModeID, build.id)
         XCTAssertEqual(all().first?.modeID, build.id)
-        XCTAssertEqual(sessions().first?.modeID, build.id)
+        XCTAssertEqual(sessions().filter { $0.modeID == build.id }.count, 2)
+        XCTAssertEqual(sessions().count, 3)
         XCTAssertEqual(Store.projects(ctx).count, 2)
+    }
+
+    func testTwoNewPhonesKeepOneSetBetweenThem() throws {
+        // Each phone made its own starting modes and iCloud swapped them. Each tidies on its own;
+        // what one takes away, the other must keep.
+        let other = [Mode(name: "Work", colorHex: "#4A4744", order: 0), Mode(name: "Build", colorHex: "#2626D1", order: 1)]
+        other.forEach(ctx.insert)
+        try ctx.save()
+        let mine = [work!, build!]
+        func tidied(_ seeds: [Mode]) throws -> Set<UUID> {
+            let before = Set(Store.modes(ctx).map(\.id))
+            let kept = Store.modes(ctx).map { ($0.id, $0.name, $0.colorHex, $0.order) }
+            Store.defaults.set(seeds.map(\.id.uuidString), forKey: "seed.modes")
+            Store.defaults.set(Date.now.timeIntervalSince1970, forKey: "seed.at")
+            Store.tidySeeds(ctx)
+            let gone = before.subtracting(Store.modes(ctx).map(\.id))
+            for k in kept where gone.contains(k.0) {
+                let m = Mode(name: k.1, colorHex: k.2, order: k.3)
+                m.id = k.0
+                ctx.insert(m)
+            }
+            try ctx.save()
+            return gone
+        }
+        let otherIDs = other.map(\.id.uuidString)
+        let a = try tidied(mine)
+        let b = try tidied(Store.modes(ctx).filter { otherIDs.contains($0.id.uuidString) })
+        XCTAssertTrue(a.isDisjoint(with: b))
+        XCTAssertEqual(a.count + b.count, 2)
     }
 
     func testAFreshInstallKeepsItsStartingModes() throws {

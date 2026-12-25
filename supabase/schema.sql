@@ -164,6 +164,15 @@ begin
    where id = p_id and device_id = public._sc_device(p_device) and status = 'waiting';
 end $$;
 
+-- Turn the link off: delete the phone's row, and with it the summary, the keys and the suggestions.
+-- Looks the phone up without making a row, so asking twice is harmless.
+create or replace function public.sc_forget(p_device text)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if p_device is null or p_device !~ '^scd_[0-9a-f]{64}$' then raise exception 'invalid device'; end if;
+  delete from public.sc_devices where secret_hash = encode(extensions.digest(p_device, 'sha256'), 'hex');
+end $$;
+
 -- ---------- called by the assistant (with a key) ----------
 
 -- Read the latest summary: modes, projects, open and done tasks, time today, this week and lately.
@@ -268,6 +277,7 @@ revoke all on function public.sc_status(text) from public;
 revoke all on function public.sc_revoke_key(text, uuid) from public;
 revoke all on function public.sc_waiting(text) from public;
 revoke all on function public.sc_decide(text, uuid, boolean) from public;
+revoke all on function public.sc_forget(text) from public;
 revoke all on function public.sc_read(text) from public;
 revoke all on function public.sc_send(text, text, jsonb, text) from public;
 revoke all on function public.sc_suggestions(text) from public;
@@ -277,6 +287,7 @@ grant execute on function public.sc_status(text) to anon, authenticated;
 grant execute on function public.sc_revoke_key(text, uuid) to anon, authenticated;
 grant execute on function public.sc_waiting(text) to anon, authenticated;
 grant execute on function public.sc_decide(text, uuid, boolean) to anon, authenticated;
+grant execute on function public.sc_forget(text) to anon, authenticated;
 grant execute on function public.sc_read(text) to anon, authenticated;
 grant execute on function public.sc_send(text, text, jsonb, text) to anon, authenticated;
 grant execute on function public.sc_suggestions(text) to anon, authenticated;

@@ -32,11 +32,9 @@ enum Store {
         guard count == 0 else { return }
         let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
         let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
-        let admin = Mode(name: "Admin", colorHex: "#E6987A", order: 2)
+        let admin = Mode(name: "Admin", colorHex: Palette.orange, order: 2)
         let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 3)
         [work, build, admin, off].forEach(ctx.insert)
-        ctx.insert(Project(modeID: build.id, name: "Uptempo", goal: "New Year 2027 launch", order: 0))
-        ctx.insert(Project(modeID: build.id, name: "Print Run", order: 1))
         try? ctx.save()
         Clock.activeModeID = build.id
         // Remembered, in case your own modes are still on their way from iCloud.
@@ -48,6 +46,15 @@ enum Store {
     /// Once yours arrive, move anything done in a starting mode to your own of the same name and take the spare away.
     @MainActor
     static func tidySeeds(_ ctx: ModelContext) {
+        // Build 24 kept them under "starters", with no time.
+        if let old = defaults.stringArray(forKey: "starters") {
+            if defaults.object(forKey: "seed.modes") == nil && !old.isEmpty {
+                defaults.set(old, forKey: "seed.modes")
+                defaults.set(Date.now.timeIntervalSince1970, forKey: "seed.at")
+                defaults.set(true, forKey: "seed.guess")
+            }
+            defaults.removeObject(forKey: "starters")
+        }
         let ids = Set((defaults.stringArray(forKey: "seed.modes") ?? []).compactMap(UUID.init(uuidString:)))
         guard !ids.isEmpty else { return }
         let seededAt = Date(timeIntervalSince1970: defaults.double(forKey: "seed.at"))
@@ -57,16 +64,27 @@ enum Store {
         let all = modes(ctx)
         let seeds = all.filter { ids.contains($0.id) }, yours = all.filter { !ids.contains($0.id) }
         guard !seeds.isEmpty, !yours.isEmpty else { return }
-        let twins = seeds.compactMap { s in yours.first { $0.name.caseInsensitiveCompare(s.name) == .orderedSame }.map { (s, $0) } }
+        let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
+        let sessions = (try? ctx.fetch(FetchDescriptor<Session>())) ?? []
+        // When a mode was first used, then its id, so two phones set up together agree on which one stays.
+        let since = { (m: Mode) -> Date in
+            (tasks.filter { $0.modeID == m.id }.map(\.createdAt) + sessions.filter { $0.modeID == m.id }.map(\.start)).min() ?? .distantFuture
+        }
+        let first = { (a: Mode, b: Mode) -> Bool in
+            let x = since(a), y = since(b)
+            return x < y || (x == y && a.id.uuidString < b.id.uuidString)
+        }
+        let named = seeds.compactMap { s in
+            yours.filter { $0.name.caseInsensitiveCompare(s.name) == .orderedSame }.min(by: first).map { (s, $0) }
+        }
         // Anything older than this install can only have come from iCloud. So can two modes with the same names
         // (one could be you, halfway through typing a new mode's name).
         let before = seededAt.addingTimeInterval(-86400)
-        let synced = ((try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.createdAt < before }))) ?? 0) > 0
-            || ((try? ctx.fetchCount(FetchDescriptor<Session>(predicate: #Predicate { $0.end < before }))) ?? 0) > 0
-        guard synced || twins.count >= 2 else { return }
-
-        let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
-        let sessions = (try? ctx.fetch(FetchDescriptor<Session>())) ?? []
+        let synced = !defaults.bool(forKey: "seed.guess") && (((try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.createdAt < before }))) ?? 0) > 0
+            || ((try? ctx.fetchCount(FetchDescriptor<Session>(predicate: #Predicate { $0.end < before }))) ?? 0) > 0)
+        guard synced || named.count >= 2 else { return }
+        // With no old data, both sets may be starting modes, each on its own phone: only the later one goes.
+        let twins = named.filter { synced || first($0.1, $0.0) }
         for (seed, twin) in twins {
             for p in projects(ctx) where p.modeID == seed.id {
                 let match = projects(ctx).first { $0.modeID == twin.id && $0.name.caseInsensitiveCompare(p.name) == .orderedSame }
@@ -86,7 +104,7 @@ enum Store {
         }
         // A starting mode you renamed or removed long ago has no match. It goes too, if it was never used.
         if synced {
-            for seed in seeds where !twins.contains(where: { $0.0.id == seed.id }) {
+            for seed in seeds where !named.contains(where: { $0.0.id == seed.id }) {
                 guard ["Work", "Build", "Admin", "Off"].contains(seed.name),
                       !tasks.contains(where: { $0.modeID == seed.id }), !sessions.contains(where: { $0.modeID == seed.id }),
                       !(Clock.isRunning && Clock.activeModeID == seed.id) else { continue }
@@ -114,6 +132,16 @@ enum Store {
         }
         try? ctx.save()
         defaults.set(true, forKey: "palette.v2")
+        Clock.changed(ctx)
+    }
+
+    /// One-time move of modes off the old salmon and onto the studio's orange.
+    @MainActor
+    static func migrateOrange(_ ctx: ModelContext) {
+        guard !defaults.bool(forKey: "palette.v3") else { return }
+        for m in modes(ctx) where m.colorHex.uppercased() == Palette.salmon { m.colorHex = Palette.orange }
+        try? ctx.save()
+        defaults.set(true, forKey: "palette.v3")
         Clock.changed(ctx)
     }
 

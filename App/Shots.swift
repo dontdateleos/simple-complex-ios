@@ -16,6 +16,8 @@ enum Shots {
     }
 
     static var screen: String? { arg("-shots") }
+    /// `-shotStore 1`: for the App Store's pictures. A full day with no gaps, a list just sorted, and no suggestions waiting.
+    static var store: Bool { arg("-shotStore") == "1" }
     /// `-shotEvening 1`: pretend the day has ended (calmer colour, the wrap link).
     static var evening: Bool { arg("-shotEvening") == "1" }
     /// `-shotView <mode name>`: look at this mode while the clock runs in `-shotMode`.
@@ -31,15 +33,48 @@ enum Shots {
     /// `-shotAsk 1`: a stretch with no project, for "Was this Website?". `-shotSplit 1`: today's Build split between projects.
     static var filter: String? { arg("-shotFilter")?.lowercased() }
 
+    /// `-shots splash`: the opening. `-shotAt <seconds>` holds it there; without it, it plays.
+    static var at: Double? { arg("-shotAt").flatMap(Double.init) }
+
+    /// `-shots fold`: a new phone whose old modes arrive from iCloud after it has made its own.
+    /// Stops the app, and so fails the run, if they don't fold together with everything kept.
+    private static func fold(_ ctx: ModelContext) {
+        func task(_ title: String, _ m: Mode, daysAgo: Double) {
+            ctx.insert(TaskItem(modeID: m.id, projectID: nil, title: title, createdAt: .now.addingTimeInterval(-daysAgo * 86400)))
+        }
+        Store.seedIfNeeded(ctx)
+        precondition(Store.modes(ctx).count == 4 && Store.projects(ctx).isEmpty, "a new phone starts with four modes and no projects")
+        Store.tidySeeds(ctx)
+        precondition(Store.modes(ctx).count == 4, "nothing to fold yet")
+        let mine = Store.mode(byName: "Build", ctx)!
+        task("Added on the new phone", mine, daysAgo: 0)
+        let old = [Mode(name: "Work", colorHex: "#4A4744", order: 0), Mode(name: "Build", colorHex: "#1F9D6B", order: 1),
+                   Mode(name: "Study", colorHex: "#9CC3E6", order: 2)]
+        old.forEach { ctx.insert($0); task("From the old phone", $0, daysAgo: 30) }
+        ctx.insert(Project(modeID: old[1].id, name: "Website", order: 0))
+        try? ctx.save()
+        Store.tidySeeds(ctx)
+        let names = Store.modes(ctx).map(\.name).sorted()
+        precondition(names == ["Build", "Study", "Work"], "only your own modes are left: \(names)")
+        precondition(Store.mode(byName: "Build", ctx)?.id == old[1].id, "the old one stays")
+        precondition(Clock.activeModeID == old[1].id, "the clock follows it")
+        let id = old[1].id
+        precondition((try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id }))) == 2, "both tasks are kept")
+    }
+
     static func seed(_ ctx: ModelContext) {
         try? ctx.delete(model: TaskItem.self)
         try? ctx.delete(model: Session.self)
         try? ctx.delete(model: Project.self)
         try? ctx.delete(model: Mode.self)
+        if screen == "fold" { try? ctx.save(); fold(ctx); return }
+        if screen == "grok" {
+            GrokLink.shared.keys = [AIKey(id: "shot", label: "Grok", can_read: true, created_at: nil, last_used_at: nil)]
+        }
 
         let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
         let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
-        let admin = Mode(name: "Admin", colorHex: "#E6987A", order: 2)
+        let admin = Mode(name: "Admin", colorHex: Palette.orange, order: 2)
         let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 3)
         let modes = [work, build, admin, off]
         modes.forEach(ctx.insert)
@@ -60,7 +95,7 @@ enum Shots {
         }
         task(build, "Write the pricing page", site, daysAgo: 1)
         task(build, "Pick three photos for the header", site)
-        let picked = TaskItem(modeID: build.id, projectID: nil, title: "Send the invoice to Rooms", createdAt: now.addingTimeInterval(-86400))
+        let picked = TaskItem(modeID: build.id, projectID: nil, title: "Send the invoice", createdAt: now.addingTimeInterval(-86400))
         picked.focusDay = TaskItem.dayKey(now)
         ctx.insert(picked)
         task(build, "Draft issue 12", letter)
@@ -131,6 +166,16 @@ enum Shots {
             session(build, day: day, 15, 0, minutes: 25, letter)
             if !weekend { session(work, day: day, 15, 30, minutes: 50 + (day * 11) % 40) }
         }
+        if store {
+            // Runs from 9:00 to 4:40, so the clock on the simulator should be after five.
+            try? ctx.save()
+            for s in (try? ctx.fetch(FetchDescriptor<Session>())) ?? [] where cal.isDateInToday(s.start) { ctx.delete(s) }
+            var at = 9 * 60
+            for (m, minutes, p) in [(work, 125, nil), (admin, 30, nil), (off, 45, nil), (build, 95, site), (build, 40, letter), (off, 15, nil), (work, 110, nil)] as [(Mode, Int, Project?)] {
+                session(m, day: 0, at / 60, at % 60, minutes: minutes, p)
+                at += minutes
+            }
+        }
         if arg("-shotAsk") == "1" {
             ctx.insert(Session(modeID: build.id, start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-300)))
         }
@@ -177,6 +222,8 @@ enum Shots {
                        payload: .init(mode: "Build", task_ids: Array(planIDs)),
                        note: "Your calendar is clear until 2pm, and Build is behind this week.", from_label: "Grok", created_at: nil),
         ]
+
+        if store { GrokLink.shared.suggestions = [] }
 
         let wanted = (arg("-shotMode") ?? "Build").lowercased()
         Clock.activeModeID = (modes.first { $0.name.lowercased() == wanted } ?? build).id

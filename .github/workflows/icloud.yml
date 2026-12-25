@@ -52,7 +52,7 @@ jobs:
           xcrun cktool export-schema --team-id "$TEAM" --container-id "$BOX" --environment development --output-file after.ckdb
           python3 cloudkit/schema.py missing after.ckdb | tee after.txt
           grep -q "Nothing missing" after.txt
-          echo "Development is ready. Next: CloudKit Console → simple complex → Deploy Schema Changes." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Development is ready. Next: CloudKit Console → iCloud.com.jordandf.simplecomplex → Deploy Schema Changes." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Keep a copy of what was there
         if: always()

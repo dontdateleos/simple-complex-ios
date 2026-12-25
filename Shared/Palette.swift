@@ -26,8 +26,13 @@ extension UIColor {
 }
 
 enum Palette {
+    /// The studio's orange, the same in every Thinkswim app. Words on it are ink, never white.
+    static let orange = "#FF5A1F"
+    /// Admin's colour until December 2026: a mode still on it moves to the orange once.
+    static let salmon = "#E6987A"
+
     /// The four the app starts with, then eight in the same dusty, paper-friendly tone.
-    static let swatches = ["#4A4744", "#2626D1", "#E6987A", "#C5CDC5", "#2E6B4F", "#D2667A",
+    static let swatches = ["#4A4744", "#2626D1", orange, "#C5CDC5", "#2E6B4F", "#D2667A",
                            "#DDAA3A", "#B3A6E6", "#9CC3E6", "#B8532F", "#5A2D50", "#8E9A5B"]
 
     /// Colours from the first palette that read too close to another (Purple, Blue, Black).
@@ -49,6 +54,8 @@ enum Palette {
 
     static func isLight(_ hex: String) -> Bool {
         var s = hex; if s.hasPrefix("#") { s.removeFirst() }
+        // ink reads twice as well as white on the orange, though the sum below says otherwise
+        if s.uppercased() == orange.dropFirst() { return true }
         var v: UInt64 = 0; Scanner(string: s).scanHexInt64(&v)
         let r = Double((v >> 16) & 0xFF), g = Double((v >> 8) & 0xFF), b = Double(v & 0xFF)
         return 0.299 * r + 0.587 * g + 0.114 * b > 160

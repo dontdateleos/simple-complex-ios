@@ -32,7 +32,7 @@ struct CaptureSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("One task per line. Paste a list from Grok or anywhere.")
+                    Text("One task per line. Paste a list from anywhere.")
                         .font(.footnote).foregroundStyle(Color.mute)
 
                     TextEditor(text: $text)
@@ -101,6 +101,20 @@ struct CaptureSheet: View {
             mode = defaultMode ?? modes.first?.id
             project = defaultProject
             focused = true
+            #if DEBUG
+            if Shots.store {
+                focused = false
+                text = "Send Kim the numbers\nPhotos for the header\nBook the dentist\nPay the power bill\nCall Mum"
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    let into = ["Work", "Build", "Admin", "Admin", "Off"]
+                    preview = parsed().enumerated().map { i, d in
+                        let m = modes.first { $0.name == into[i] }?.id ?? d.mode
+                        return Draft(title: d.title, mode: m, project: i == 1 ? projects.first { $0.modeID == m }?.id : nil)
+                    }
+                }
+            }
+            #endif
         }
     }
 

@@ -4,7 +4,7 @@ import Security
 /// The small Supabase backend that lets Grok read a summary and send suggestions.
 /// Plain URLSession calls to its functions; no SDK and no sign-in.
 enum Backend {
-    // Shares Print Run's Supabase project; everything simple complex uses there is named sc_.
+    // Shares Print Run's Supabase project; everything Dot Points uses there is named sc_.
     // The publishable key is meant to ship in apps.
     static let url = URL(string: "https://caaxycmobhssxclrakim.supabase.co")!
     static let anonKey = "sb_publishable_zvZhatlvUg6F_CDzTmxX9A_Vlv0n3PX"
@@ -26,6 +26,12 @@ enum Backend {
         Keychain.set("sc.device", d)
         return d
     }
+
+    /// Whether this phone has ever used the link. Checking never makes a code.
+    static var hasDevice: Bool { Keychain.get("sc.device") != nil }
+
+    /// After the server has deleted everything under the code: drop it, so the next key starts a new one.
+    static func forgetDevice() { Keychain.set("sc.device", nil) }
 
     /// POST /rest/v1/rpc/<name>, with this phone's device code added as p_device.
     @discardableResult

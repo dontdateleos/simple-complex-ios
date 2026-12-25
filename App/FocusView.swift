@@ -112,7 +112,7 @@ struct FocusView: View {
                 if let v = Shots.view { app.viewID = Store.modes(ctx).first { $0.name.lowercased() == v }?.id }
                 showTime = screen == "time"
                 showCapture = screen == "capture"
-                showModes = screen == "modes"
+                showModes = screen == "modes" || screen == "grok" || screen == "fold"
                 showWrap = screen == "wrap"
                 showYear = screen == "year"
                 // After the mode settles, as changing mode clears the picked project.
@@ -122,7 +122,9 @@ struct FocusView: View {
             }
             #endif
             Store.seedIfNeeded(ctx)
+            GrokLink.settleCalendarChoice()
             Store.migratePalette(ctx)
+            Store.migrateOrange(ctx)
             Store.resetRoutines(ctx)
             catchUp()
             app.refresh()
@@ -142,6 +144,8 @@ struct FocusView: View {
             // The end-of-block line says how many tasks you did.
             Nudges.scheduleBlock(ctx)
         }
+        // iCloud has brought modes in.
+        .onChange(of: modes.count) { _, _ in Store.tidySeeds(ctx); app.refresh() }
         .onReceive(autoTimer) { _ in runAuto() }
         // Paused or switched from the watch, a notification, a place: show it straight away.
         .onReceive(NotificationCenter.default.publisher(for: WatchLink.clockChanged)) { _ in app.refresh() }
@@ -404,9 +408,8 @@ struct FocusView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.55), value: done)
     }
 
-    /// The mode colour, sinking a little toward ink after the day ends.
     private func flood(_ hex: String, _ now: Date = .now) -> Color {
-        Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: app.runningSince != nil))
+        app.flood(hex, now)
     }
 
     /// The colour behind the top, with the next mode's colour pouring out of its dot.

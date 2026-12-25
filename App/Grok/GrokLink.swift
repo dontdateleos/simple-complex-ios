@@ -176,23 +176,47 @@ final class GrokLink {
         set { Store.defaults.set(newValue, forKey: "grok.enabled") }
     }
 
-    /// Whether any key can read. With none, nothing is uploaded.
-    private var hasReader: Bool {
-        get { Store.defaults.object(forKey: "grok.reader") as? Bool ?? true }
-        set { Store.defaults.set(newValue, forKey: "grok.reader") }
-    }
-
     /// Suggestions you've answered that the server may not know about yet: id → added or let go.
     private var decided: [String: Bool] {
         get { Store.defaults.dictionary(forKey: "grok.decided") as? [String: Bool] ?? [:] }
         set { Store.defaults.set(newValue, forKey: "grok.decided") }
     }
 
+    /// Whether any key can read. With none, no summary is sent.
+    private var someoneReads: Bool {
+        get { Store.defaults.object(forKey: "grok.reads") as? Bool ?? true }
+        set { Store.defaults.set(newValue, forKey: "grok.reads") }
+    }
+
+    /// Today's calendar goes in the summary only if you turn it on. It used to be on from the start,
+    /// so a link made back then keeps what it had.
+    static func settleCalendarChoice() {
+        guard Store.defaults.object(forKey: "grok.calendar") == nil else { return }
+        Store.defaults.set(Store.defaults.bool(forKey: "grok.enabled"), forKey: "grok.calendar")
+    }
+
+    /// The last key that could read has gone, so the summary on the server is to be emptied.
+    private var mustClear: Bool {
+        get { Store.defaults.bool(forKey: "grok.clear") }
+        set { Store.defaults.set(newValue, forKey: "grok.clear") }
+    }
+
+    /// Empty the summary. If that fails (no signal), it's tried again on the next opening.
+    private func clearIfNeeded() async {
+        guard mustClear, !someoneReads, Backend.hasDevice else { return }
+        if let sending { await sending.value }
+        guard (try? await Backend.rpc("sc_push", ["p_data": [String: Any]()])) != nil else { return }
+        mustClear = false
+    }
+
     // MARK: Upload
+
+    /// An upload on its way. Deleting waits for it, or it could land after the delete.
+    private var sending: Task<Void, Never>?
 
     /// Upload about ten seconds after the last change, so a burst of edits sends once.
     func changed() {
-        guard enabled, hasReader, Backend.isConfigured else { return }
+        guard enabled, someoneReads, Backend.isConfigured else { return }
         pending?.cancel()
         pending = Task { @MainActor in
             try? await Task.sleep(for: .seconds(10))
@@ -202,11 +226,20 @@ final class GrokLink {
     }
 
     func push() async {
-        guard enabled, hasReader, Backend.isConfigured else { return }
+        guard enabled, someoneReads, Backend.isConfigured else { return }
+        if let sending { await sending.value }
+        guard enabled, someoneReads else { return }
+        let t = Task { await self.send() }
+        sending = t
+        await t.value
+        if sending == t { sending = nil }
+    }
+
+    private func send() async {
+        guard enabled, someoneReads else { return }
         do {
             let data = try await Backend.rpc("sc_push", ["p_data": Self.summary(ModelContext(Store.container))])
             pushedAt = Backend.date(try? JSONDecoder().decode(String.self, from: data)) ?? .now
-            Store.defaults.set(false, forKey: "grok.cleared")
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -215,6 +248,7 @@ final class GrokLink {
 
     /// On opening: upload, then fetch what's waiting.
     func refresh() async {
+        await clearIfNeeded()
         // Reinstalled: the keys outlived the app, so ask the server whether the link was on.
         if Store.defaults.object(forKey: "grok.enabled") == nil && Keychain.get("sc.device") != nil {
             await loadKeys()
@@ -495,25 +529,22 @@ final class GrokLink {
     // MARK: Keys
 
     func loadKeys() async {
-        guard Backend.isConfigured else { return }
+        // Asking would make a record for this phone, so don't until there's something to ask about.
+        guard Backend.isConfigured, Backend.hasDevice else { return }
         do {
             struct Status: Decodable { let keys: [AIKey]; let pushed_at: String?; let last_read_at: String? }
             let st = try JSONDecoder().decode(Status.self, from: try await Backend.rpc("sc_status"))
             keys = st.keys
-            hasReader = st.keys.contains(where: \.can_read)
-            pushedAt = hasReader ? Backend.date(st.pushed_at) : nil
+            let reads = st.keys.contains(where: \.can_read)
+            // Nobody can read it any more: stop sending, and empty what's there.
+            if someoneReads && !reads { mustClear = true; pending?.cancel() }
+            someoneReads = reads
+            await clearIfNeeded()
+            pushedAt = reads ? Backend.date(st.pushed_at) : nil
             lastReadAt = Backend.date(st.last_read_at)
             error = nil
             let wasOn = enabled
             enabled = wasOn || !st.keys.isEmpty
-            if !hasReader {
-                // Nobody can read it any more, so stop sending and blank what's there.
-                pending?.cancel()
-                if st.pushed_at != nil && !Store.defaults.bool(forKey: "grok.cleared") {
-                    try await Backend.rpc("sc_push", ["p_data": [String: Any]()])
-                    Store.defaults.set(true, forKey: "grok.cleared")
-                }
-            }
             if enabled && !wasOn { await refresh() }
         } catch {
             self.error = error.localizedDescription
@@ -525,14 +556,41 @@ final class GrokLink {
         let data = try await Backend.rpc("sc_create_key", ["p_label": label, "p_read": canRead])
         let key = try JSONDecoder().decode(String.self, from: data)
         enabled = true
+        if canRead { someoneReads = true; mustClear = false } else if keys.isEmpty { someoneReads = false }
         await loadKeys()
         await push()
         return key
     }
 
     func revoke(_ k: AIKey) async {
-        _ = try? await Backend.rpc("sc_revoke_key", ["p_id": k.id])
-        await loadKeys()
+        do {
+            _ = try await Backend.rpc("sc_revoke_key", ["p_id": k.id])
+            await loadKeys()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Turn the link off and delete everything the server holds for this phone: the summary, the keys
+    /// and the suggestions. Tasks and time on the phone aren't touched. If the server can't be reached,
+    /// nothing is uploaded from here on and the page still offers the delete.
+    func forget() async -> Bool {
+        pending?.cancel()
+        enabled = false
+        if let sending { await sending.value }
+        do {
+            _ = try await Backend.rpc("sc_forget")
+        } catch {
+            self.error = "That didn't delete. Check your connection and try again."
+            return false
+        }
+        Backend.forgetDevice()
+        keys = []; suggestions = []
+        pushedAt = nil; lastReadAt = nil; error = nil
+        Store.defaults.removeObject(forKey: "grok.reads")
+        decided = [:]
+        mustClear = false
+        return true
     }
 
     // MARK: What Grok reads
@@ -596,7 +654,7 @@ final class GrokLink {
         }
 
         return [
-            "app": "simple complex",
+            "app": "Dot Points",
             "color_swatches": Palette.swatches,
             "schema_version": 3,
             "generated_at": iso.string(from: now),
@@ -615,7 +673,7 @@ final class GrokLink {
 
     /// Today's timed events, if calendar access is on and Grok is allowed to see them. Titles and times only.
     private static func calendarToday(_ now: Date) -> [[String: Any]]? {
-        guard Store.defaults.object(forKey: "grok.calendar") as? Bool ?? true, CalendarSwitch.authorized else { return nil }
+        guard Store.defaults.bool(forKey: "grok.calendar"), CalendarSwitch.authorized else { return nil }
         let cal = Calendar.current
         let start = cal.startOfDay(for: now)
         guard let end = cal.date(byAdding: .day, value: 1, to: start) else { return nil }
@@ -640,9 +698,9 @@ final class GrokLink {
         let base = Backend.url.absoluteString + "/rest/v1/rpc"
         let headers = "Headers: apikey: \(Backend.anonKey) and Content-Type: application/json"
         var s = """
-        # Briefing: you can see and suggest changes to my simple complex app
+        # Briefing: you can see and suggest changes to my Dot Points app
 
-        simple complex is my iPhone app for switching between modes (like Work, Build, Admin, Off). Each mode has its own task list and projects, and a clock logs my time in each. You help me plan: what to work on, in which mode, and how my time is going. You only ever suggest. Every suggestion waits in the app until I tap Add or Let go.
+        Dot Points is my iPhone app for switching between modes (like Work, Build, Admin, Off). Each mode has its own task list and projects, and a clock logs my time in each. You help me plan: what to work on, in which mode, and how my time is going. You only ever suggest. Every suggestion waits in the app until I tap Add or Let go.
 
         My key: \(key)
         Keep it to yourself. Every call below is a POST with these headers:
@@ -665,7 +723,7 @@ final class GrokLink {
         POST \(base)/sc_send
         Body: {"p_token":"\(key)","p_type":"<type>","p_payload":{...},"p_note":"one plain sentence on why"}
         Types:
-        - add_tasks: {"mode":"Build","project":"Print Run","tasks":["Draft the launch post","Fix the share sheet"]}  (project is optional; use names exactly as I have them)
+        - add_tasks: {"mode":"Build","project":"Website","tasks":["Draft the pricing page","Fix the sign-up form"]}  (project is optional; use names exactly as I have them)
           A task can also be an object with steps, a note and a repeat, for routines:
           {"mode":"Off","tasks":[{"title":"Evening skincare","repeat":"everyDay","steps":["Cleanser",{"title":"Retinol","days":["mon","wed","fri"]},"Moisturiser"],"note":"Pea-sized retinol."}]}
           repeat: everyDay, weekdays, weekends, or a list of days like ["mon","thu"]. Leave it out for a one-off task.
@@ -680,8 +738,8 @@ final class GrokLink {
         - remove_mode: {"mode":"Off"}  (deletes the mode with its tasks and projects; past time stays in my history; only suggest this if I ask)
         - start_mode: {"mode":"Build"}  (switches to that mode and starts the clock when I tap Add)
         - plan_day: {"mode":"Build","task_ids":["<id>","<id>","<id>"]}  (my morning plan: the mode to start in and up to three open tasks to do first; one tap starts the clock and puts those tasks at the top marked Today)
-        - add_project: {"mode":"Build","name":"Rooms","goal":"Beta by February"}  (goal optional)
-        - edit_project: {"mode":"Build","project":"Print Run","name":"Print Run 2","goal":"Ship 1.1"}  (name and goal optional)
+        - add_project: {"mode":"Build","name":"Newsletter","goal":"First issue in February"}  (goal optional)
+        - edit_project: {"mode":"Build","project":"Website","name":"New website","goal":"Live by Friday"}  (name and goal optional)
         - week_review: {"headline":"Build got 14h, mostly mornings","slipped":"Admin slipped Wed–Fri; the invoice is 9 days old.","change_text":"Start Admin at 9 on weekdays","change":{"type":"auto_switch","payload":{"mode":"Admin","times":[{"time":"09:00","days":"weekdays"}]}}}  (the Sunday review; the app draws the week's bars itself; change is one other suggestion, any type above except remove_mode and plan_day, applied when I tap Try it)
         For colours, prefer one of `color_swatches` from sc_read, and pick one no other mode uses.
         Keep tasks short and doable, one action each. Send related tasks together in one add_tasks.

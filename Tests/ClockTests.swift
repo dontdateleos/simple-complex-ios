@@ -17,7 +17,7 @@ class ClockCase: XCTestCase {
 
     /// Everything in the shared defaults a test might touch.
     private static let keys = ["activeMode", "runningSince", "projectMarks", "lastActive", "block", "fired", "firedDay", "still.on",
-                               "clock.changedAt", "clock.appSince", "cal.return", "cal.fired", "restDeleted", "seed.modes", "seed.at", "wrap.min"]
+                               "clock.changedAt", "clock.appSince", "cal.return", "cal.fired", "restDeleted", "seed.modes", "seed.at", "seed.guess", "starters", "wrap.min"]
 
     override func setUp() async throws {
         let schema = Schema([Mode.self, Project.self, TaskItem.self, SimpleComplex.Session.self])

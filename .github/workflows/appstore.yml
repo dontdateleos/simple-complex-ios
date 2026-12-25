@@ -1,0 +1,32 @@
+# Fills in the App Store listing from store/listing.md and store/screenshots. Run by hand.
+# status only reads. apply fills in the draft, which nobody outside App Store Connect sees.
+# submit sends it to App Review and release puts it on the store: only on the owner's word.
+name: App Store listing
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "status, apply, submit or release"
+        required: true
+        default: status
+        type: choice
+        options: [status, apply, submit, release]
+concurrency: appstore
+permissions:
+  contents: read
+jobs:
+  listing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: App Store Connect (${{ inputs.mode }})
+        env:
+          MODE: ${{ inputs.mode }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node tools/asc-listing.mjs "$MODE"

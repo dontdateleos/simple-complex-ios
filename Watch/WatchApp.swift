@@ -29,7 +29,7 @@ final class WatchModel: NSObject, WCSessionDelegate {
             let modes: [WatchState.Mode] = [
                 .init(id: UUID(), name: "Work", hex: "#4A4744", progress: 0.8),
                 .init(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.6),
-                .init(id: UUID(), name: "Admin", hex: "#E6987A", progress: 0.3),
+                .init(id: UUID(), name: "Admin", hex: "#FF5A1F", progress: 0.3),
                 .init(id: UUID(), name: "Off", hex: "#C5CDC5", progress: 0.5),
             ]
             state = WatchState(modes: modes, active: modes[1].id, since: .now.addingTimeInterval(-2530))
@@ -120,7 +120,7 @@ struct WatchHome: View {
             ScrollView {
                 VStack(spacing: 8) {
                     HStack {
-                        Text(s.current?.name ?? "simple complex")
+                        Text(s.current?.name ?? "Dot Points")
                             .font(.headline)
                             .foregroundStyle(Color(watchRing: s.current?.hex ?? "#9CA0FF"))
                         Spacer()
@@ -129,7 +129,7 @@ struct WatchHome: View {
                         }
                     }
                     if s.modes.isEmpty {
-                        Text("Open simple complex on your iPhone once to bring your modes here.")
+                        Text("Open Dot Points on your iPhone once to bring your modes here.")
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
                     } else {
                         // Every minute, so the rings keep filling while the clock runs.
