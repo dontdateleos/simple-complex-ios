@@ -96,7 +96,7 @@ final class ClockTests: ClockCase {
     func testSeveralMidnights() {
         run(build, "2025-06-10 22:00", "2025-06-13 02:00")
         XCTAssertEqual(sessions().count, 4)
-        XCTAssertEqual(hours(sessions()), 76, accuracy: 0.001)
+        XCTAssertEqual(hours(sessions()), 52, accuracy: 0.001)
     }
 
     func testTheNightClocksGoForward() {
