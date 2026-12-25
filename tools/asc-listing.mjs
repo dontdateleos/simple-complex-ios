@@ -137,12 +137,26 @@ async function apply() {
   await step("Review details", async () => {
     const attributes = { contactEmail:L.contact, demoAccountRequired:false, notes:L.notes };
     const cur = await api("GET", `/v1/appStoreVersions/${version.id}/appStoreReviewDetail`).catch(e => { if (e.status === 404) return {}; throw e; });
+    const had = cur.data?.attributes || {};
+    if (!had.contactFirstName || !had.contactLastName || !had.contactPhone) Object.assign(attributes, await contact(app.id));
     if (cur.data) await api("PATCH", `/v1/appStoreReviewDetails/${cur.data.id}`, { data:{ type:"appStoreReviewDetails", id:cur.data.id, attributes } });
     else { try { await api("POST", "/v1/appStoreReviewDetails", { data:{ type:"appStoreReviewDetails", attributes, relationships:{ appStoreVersion:{ data:{ type:"appStoreVersions", id:version.id } } } } }); }
       catch (e) { if (/contactFirstName|contactPhone/.test(e.message)) throw new Error("Apple needs your name and phone number first: App Store Connect → the app → version 1.0 → App Review Information → Contact Information. Save, then run this again."); throw e; } }
     return "no sign-in needed"; });
   console.log(failed ? `\n${failed} step(s) need a look (above).` : "\nAll done.");
-  console.log("Still to do in the website: App Privacy (answers in store/listing.md), and your name and phone number under App Review Information."); }
+  console.log("Still to do in the website: App Privacy (answers in store/listing.md)."); }
+
+/* the owner's name and phone number, as already given to Apple for another of their apps. Never printed. */
+async function contact(appId) {
+  for (const a of (await api("GET", "/v1/apps?limit=50")).data || []) {
+    if (a.id === appId) continue;
+    for (const v of (await api("GET", `/v1/apps/${a.id}/appStoreVersions?limit=10`).catch(() => ({}))).data || []) {
+      const d = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`).catch(() => ({}))).data?.attributes;
+      if (!d?.contactFirstName || !d.contactLastName || !d.contactPhone) continue;
+      for (const s of [d.contactFirstName, d.contactLastName, d.contactPhone]) console.log(`::add-mask::${s}`);
+      console.log(`  contact copied from ${a.attributes.name}`);
+      return { contactFirstName:d.contactFirstName, contactLastName:d.contactLastName, contactPhone:d.contactPhone }; } }
+  return {}; }
 
 /* one size's set: whatever's there is replaced, in order */
 async function screenshots(locId, type, files) {
