@@ -53,3 +53,11 @@ jobs:
           python3 cloudkit/schema.py missing after.ckdb | tee after.txt
           grep -q "Nothing missing" after.txt
           echo "Development is ready. Next: CloudKit Console → simple complex → Deploy Schema Changes." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep a copy of what was there
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: icloud-schema
+          path: "*.ckdb"
+          if-no-files-found: ignore
