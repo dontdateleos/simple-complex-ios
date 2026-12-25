@@ -68,73 +68,67 @@ struct ProjectHeader: View {
 }
 
 /// "Was this Print Run?" for a stretch with no project where you ticked one project's tasks. It asks; it never fills it in by itself.
-struct ProjectAsk: View {
-    let mode: UUID
-    @Environment(\.modelContext) private var ctx
-    @Query private var sessions: [Session]
-    @Query(filter: #Predicate<TaskItem> { $0.done }) private var done: [TaskItem]
-    @Query private var projects: [Project]
-    @State private var left = Set(Store.defaults.stringArray(forKey: ProjectAsk.key) ?? [])
+struct ProjectAsk {
+    let session: Session
+    let project: Project
+    let count: Int
 
-    private static let key = "projectAsk.left"
-
-    init(mode: UUID) {
-        self.mode = mode
-        // Looking back three days is enough to remember what it was.
-        let from = Calendar.current.date(byAdding: .day, value: -3, to: Calendar.current.startOfDay(for: .now))!
-        _sessions = Query(filter: #Predicate<Session> { $0.modeID == mode && $0.start > from && $0.projectID == nil },
-                          sort: \Session.start, order: .reverse)
-    }
+    /// Stretches you said to leave.
+    static let key = "projectAsk.left"
 
     /// The latest stretch to ask about: five minutes or more, with every project task ticked in it from the same project.
-    private var ask: (session: Session, project: Project, count: Int)? {
+    static func find(in sessions: [Session], done: [TaskItem], projects: [Project], skipping left: Set<String>) -> ProjectAsk? {
         for s in sessions where !left.contains(s.id.uuidString) && s.end.timeIntervalSince(s.start) >= 300 {
             let ticked = done.filter { t in
-                guard t.projectID != nil, t.modeID == mode, let at = t.doneAt else { return false }
+                guard t.projectID != nil, t.modeID == s.modeID, let at = t.doneAt else { return false }
                 return at >= s.start && at <= s.end
             }
             let ids = Set(ticked.compactMap(\.projectID))
-            if ids.count == 1, let p = projects.first(where: { $0.id == ids.first && $0.modeID == mode }) { return (s, p, ticked.count) }
+            if ids.count == 1, let p = projects.first(where: { $0.id == ids.first && $0.modeID == s.modeID }) {
+                return ProjectAsk(session: s, project: p, count: ticked.count)
+            }
         }
         return nil
     }
+}
+
+struct ProjectAskCard: View {
+    let ask: ProjectAsk
+    let leave: () -> Void
+    @Environment(\.modelContext) private var ctx
 
     var body: some View {
-        if let a = ask {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Was this \(a.project.name)?")
-                    .font(.title3.weight(.heavy)).tracking(-0.4)
-                    .foregroundStyle(Color.ink)
-                Text("\(when(a.session)). You ticked \(a.count == 1 ? "one of its tasks" : "\(a.count) of its tasks") in that time.")
-                    .font(.subheadline).foregroundStyle(Color.mute)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
-                    Button("Yes, count it") {
-                        withAnimation(.snappy) { a.session.projectID = a.project.id; try? ctx.save() }
-                    }
-                    .font(.subheadline.weight(.bold))
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .foregroundStyle(Color.paper)
-                    .background(Color.ink, in: Capsule())
-                    Button("Leave it") {
-                        withAnimation(.snappy) { _ = left.insert(a.session.id.uuidString) }
-                        // Only recent stretches are ever asked about, so a short list is plenty.
-                        let kept = (Store.defaults.stringArray(forKey: Self.key) ?? []) + [a.session.id.uuidString]
-                        Store.defaults.set(Array(kept.suffix(60)), forKey: Self.key)
-                    }
-                    .font(.subheadline)
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .foregroundStyle(Color.mute)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Was this \(ask.project.name)?")
+                .font(.title3.weight(.heavy)).tracking(-0.4)
+                .foregroundStyle(Color.ink)
+            Text("\(when(ask.session)). You ticked \(ask.count == 1 ? "one of its tasks" : "\(ask.count) of its tasks") in that time.")
+                .font(.subheadline).foregroundStyle(Color.mute)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Button("Yes, count it") {
+                    withAnimation(.snappy) { ask.session.projectID = ask.project.id; try? ctx.save() }
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 6)
+                .font(.subheadline.weight(.bold))
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .foregroundStyle(Color.paper)
+                .background(Color.ink, in: Capsule())
+                Button("Leave it") {
+                    leave()
+                    // Only recent stretches are ever asked about, so a short list is plenty.
+                    let kept = (Store.defaults.stringArray(forKey: ProjectAsk.key) ?? []) + [ask.session.id.uuidString]
+                    Store.defaults.set(Array(kept.suffix(60)), forKey: ProjectAsk.key)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .foregroundStyle(Color.mute)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 22))
-            .padding(.bottom, 14)
-            .transition(.opacity)
+            .buttonStyle(.plain)
+            .padding(.top, 6)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 22))
     }
 
     /// "Today, 9:10 AM to 9:55 AM"

@@ -137,6 +137,8 @@ struct FocusView: View {
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
             GrokLink.shared.changed()
             WidgetCenter.shared.reloadTimelines(ofKind: "Habits")
+            // The end-of-block line says how many tasks you did.
+            Nudges.scheduleBlock(ctx)
         }
         .onReceive(autoTimer) { _ in runAuto() }
         .onReceive(NotificationCenter.default.publisher(for: DayWrap.openNotice)) { _ in openWrapIfAsked() }
@@ -493,12 +495,7 @@ struct FocusView: View {
             }
             .accessibilityLabel("Open time and history")
 
-            RecapBanner { showTime = true }
-            WrapLink { showWrap = true }
-
-            if let m, !modeProjects.isEmpty { ProjectAsk(mode: m.id).id(m.id) }
-
-            SuggestionCards()
+            Deck(mode: m?.id, openWrap: { showWrap = true }, openTime: { showTime = true }).id(m?.id)
 
             HabitStrip()
 
@@ -739,9 +736,54 @@ struct TaskRow: View {
     let onTint: Color
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Mode.order) private var modes: [Mode]
+    @Environment(AppModel.self) private var app
     @State private var showDetail = false
+    /// How far the row is pulled to the right, and whether letting go would start the clock.
+    @State private var pull: CGFloat = 0
+    private var armed: Bool { pull >= 72 }
+
+    /// Doing this now: the clock starts (or moves) here, counting toward the task's project.
+    private func startHere() {
+        Clock.count(task.projectID, in: task.modeID, ctx)
+        app.viewID = nil
+        app.refresh()
+        let project = task.projectID.flatMap { id in Store.projects(ctx).first { $0.id == id }?.name }
+        app.show("Clock on \(project ?? modes.first { $0.id == task.modeID }?.name ?? "it")")
+    }
 
     var body: some View {
+        row
+            .background(Color.paper)
+            .offset(x: pull)
+            .background(alignment: .leading) {
+                if pull > 0 {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(armed ? onTint : Color.mute)
+                        .frame(width: 40, height: 40)
+                        .background(armed ? tint : Color.card, in: RoughCircle())
+                        .scaleEffect(armed ? 1 : 0.8)
+                        .opacity(min(pull / 40, 1))
+                        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: armed)
+                        .accessibilityHidden(true)
+                }
+            }
+            // Pull a task to the right to start the clock on it.
+            .simultaneousGesture(task.done ? nil : DragGesture(minimumDistance: 24)
+                .onChanged { v in
+                    guard v.translation.width > 0, v.translation.width > abs(v.translation.height) * 1.5 || pull > 0 else { return }
+                    let x = v.translation.width - 24
+                    pull = max(0, x < 90 ? x : 90 + (x - 90) * 0.2)
+                }
+                .onEnded { _ in
+                    if armed { startHere() }
+                    withAnimation(.snappy) { pull = 0 }
+                })
+            .sensoryFeedback(.impact(weight: .medium), trigger: armed) { _, now in now }
+            .accessibilityAction(named: "Start the clock on this") { startHere() }
+    }
+
+    private var row: some View {
         HStack(spacing: 14) {
             TaskCircle(task: task, tint: tint, onTint: onTint)
 
@@ -778,9 +820,15 @@ struct TaskRow: View {
         .contentShape(Rectangle())
         .sheet(isPresented: $showDetail) { TaskDetailSheet(task: task) }
         #if DEBUG
-        .onAppear { if Shots.screen == "detail" && task.title == "Evening skincare" { showDetail = true } }
+        .onAppear {
+            if Shots.screen == "detail" && task.title == "Evening skincare" { showDetail = true }
+            if Shots.pull && task.title == "Send the invoice to Rooms" { pull = 84 }
+        }
         #endif
         .contextMenu {
+            if !task.done {
+                Button { startHere() } label: { Label("Start the clock on this", systemImage: "play") }
+            }
             Button { showDetail = true } label: {
                 Label(task.hasDetail ? "Open" : "Add steps or a note", systemImage: "list.bullet")
             }

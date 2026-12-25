@@ -108,8 +108,13 @@ enum Nudges {
         let name = Store.mode(current, ctx)?.name ?? "This mode"
         let next = Clock.suggestedNext(after: current, at: fire, ctx)
         let c = UNMutableNotificationContent()
-        c.title = "\(name): \(Clock.blockMinutes == 120 ? "2h" : "\(Clock.blockMinutes)m") done"
-        c.body = next.map { "Keep going, or switch to \($0.name)?" } ?? "Keep going, or take a break?"
+        // "Print Run, 1h" and "2 tasks done. Keep going, or switch to Admin?"
+        let project = Clock.projectID.flatMap { id in Store.projects(ctx).first { $0.id == id }?.name }
+        let ticked = ((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == current && $0.done }))) ?? [])
+            .filter { !$0.isHabit && ($0.doneAt ?? .distantPast) >= since }.count
+        c.title = "\(project ?? name), \(fmt(TimeInterval(Clock.blockMinutes * 60)))"
+        c.body = (ticked > 0 ? "\(ticked) task\(ticked == 1 ? "" : "s") done. " : "")
+            + (next.map { "Keep going, or switch to \($0.name)?" } ?? "Keep going, or take a break?")
         c.categoryIdentifier = next.map { "block.\($0.id.uuidString)" } ?? "block.none"
         c.sound = .default
         c.userInfo = ["kind": "block", "mode": next?.id.uuidString ?? ""]

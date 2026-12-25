@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +34,17 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Run the tests on a simulator
+        run: |
+          LINE=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+" | tail -1)
+          UDID=$(echo "$LINE" | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          echo "Using: $LINE"
+          set -o pipefail
+          xcodebuild test -project SimpleComplex.xcodeproj -scheme SimpleComplex -destination "id=$UDID" \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log \
+            | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" test.log
 
       - name: Summarise compile steps and warnings
         if: always()
@@ -69,4 +80,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: build.log
+          path: |
+            build.log
+            test.log

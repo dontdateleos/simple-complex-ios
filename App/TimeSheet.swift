@@ -238,8 +238,6 @@ struct TimeSheet: View {
         let cal = Calendar.current
         let days = (0..<7).map { cal.date(byAdding: .day, value: $0 - 6, to: .now)! }
         let tots = days.map { Clock.totals(on: $0, ctx) }
-        let sums = tots.map { $0.values.reduce(0, +) }
-        let maxS = max(sums.max() ?? 1, 1)
         let recap = Recap.make(ctx, modes: modes)
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -267,28 +265,6 @@ struct TimeSheet: View {
                     .font(.footnote).foregroundStyle(Color.mute)
                     .padding(.top, 10)
             }
-
-            VStack(spacing: 10) {
-                ForEach(0..<7, id: \.self) { i in
-                    HStack(spacing: 10) {
-                        Text(days[i].formatted(.dateTime.weekday(.abbreviated))).frame(width: 40, alignment: .leading)
-                        GeometryReader { g in
-                            HStack(spacing: 0) {
-                                ForEach(tots[i].sorted { $0.value > $1.value }, id: \.key) { k, v in
-                                    color(k).frame(width: g.size.width * (sums[i] / maxS) * (v / max(sums[i], 1)))
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        .frame(height: 22)
-                        Text(sums[i] > 0 ? fmt(sums[i]) : "").frame(width: 58, alignment: .trailing).monospacedDigit()
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(i == 6 ? Color.ink : Color.mute)
-                    .fontWeight(i == 6 ? .semibold : .regular)
-                }
-            }
-            .padding(.vertical, 14)
         }
     }
 
@@ -578,34 +554,5 @@ struct RecapCard: View {
             Text(small).font(.footnote).foregroundStyle(Color.mute)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Shown on the main sheet on Sundays and Mondays once there's a week to look back on.
-struct RecapBanner: View {
-    @Environment(\.modelContext) private var ctx
-    @Query(sort: \Mode.order) private var modes: [Mode]
-    let open: () -> Void
-
-    var body: some View {
-        let weekday = Calendar.current.component(.weekday, from: .now)
-        if weekday == 1 || weekday == 2 {
-            let r = Recap.make(ctx, modes: modes)
-            if r.on >= 60 {
-                // A quiet line, not a card: the tasks are what the sheet is for.
-                Button(action: open) {
-                    HStack {
-                        let suffix = r.top.flatMap { id in modes.first { $0.id == id }?.name }.map { ", mostly \($0)" } ?? ""
-                        Text("Your week: \(fmt(r.on)) on\(suffix)").foregroundStyle(Color.mute).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text("Recap →").fontWeight(.semibold).foregroundStyle(Color.ink)
-                    }
-                    .font(.footnote)
-                    .frame(minHeight: 36)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 }

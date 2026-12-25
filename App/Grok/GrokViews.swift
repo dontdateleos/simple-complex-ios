@@ -130,82 +130,29 @@ struct GrokPage: View {
     }
 }
 
-/// Grok's waiting suggestions, at the top of the task sheet.
-struct SuggestionCards: View {
+/// One of Grok's suggestions, folded to a line until you tap it. `Deck` stacks them.
+struct SuggestionCard: View {
+    let s: Suggestion
     @State private var link = GrokLink.shared
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
-    @State private var expanded: Set<String> = []
-    @State private var front = 0
-    @State private var drag: CGFloat = 0
+    @State private var expanded = false
 
-    /// One card at a time, with the rest stacked behind it. Swipe for the next.
     var body: some View {
-        // The Sunday review goes on top.
-        let all = link.suggestions.filter { $0.type == "week_review" } + link.suggestions.filter { $0.type != "week_review" }
-        if !all.isEmpty {
-            let i = min(front, all.count - 1)
-            let s = all[i]
-            VStack(alignment: .leading, spacing: 8) {
-                // The head says it's Grok, so only another AI needs naming.
-                let label = [all.count > 1 ? "\(i + 1) / \(all.count)" : nil, s.sender == "Grok" ? nil : s.sender].compactMap { $0 }
-                if !label.isEmpty {
-                    Text(label.joined(separator: " · ")).monospacedDigit()
-                    .font(.caption2.weight(.semibold))
-                    .tracking(2.5)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.mute)
-                    .padding(.horizontal, 6)
-                }
-                Group {
-                    if s.type == "week_review" { WeekReviewCard(s: s) { decide(s, add: $0) } }
-                    else if expanded.contains(s.id) { card(s) } else { line(s) }
-                }
-                .id(s.id)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)), removal: .opacity))
-                .background(alignment: .bottom) {
-                    // The cards behind peek out underneath.
-                    ZStack(alignment: .bottom) {
-                        ForEach(0..<min(all.count - 1, 2), id: \.self) { k in
-                            RoundedRectangle(cornerRadius: 22)
-                                .fill(Color.ink.opacity(k == 0 ? 0.1 : 0.05))
-                                .padding(.horizontal, CGFloat(k + 1) * 10)
-                                .offset(y: CGFloat(k + 1) * 6)
-                        }
-                    }
-                }
-                .background(alignment: .topTrailing) {
-                    // Grok peeks up from behind its card; the card hides the rest of it.
-                    HeadView(kind: .cloud, color: Heads.orange)
-                        .frame(width: 64, height: 64)
-                        .offset(x: -64, y: -40)
-                        .id(s.id)
-                        .transition(.offset(y: 40))
-                }
-                .offset(x: drag)
-                .rotationEffect(.degrees(Double(drag) / 40), anchor: .bottom)
-                .padding(.bottom, all.count > 1 ? CGFloat(min(all.count - 1, 2)) * 6 : 0)
-                .gesture(all.count > 1 ? DragGesture(minimumDistance: 20)
-                    .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) { drag = v.translation.width } }
-                    .onEnded { v in
-                        let flip = abs(v.translation.width) > 60
-                        withAnimation(.snappy) {
-                            drag = 0
-                            if flip { front = (i + (v.translation.width < 0 ? 1 : all.count - 1)) % all.count }
-                        }
-                    } : nil)
-                .accessibilityAction(named: "Next suggestion") { withAnimation(.snappy) { front = (i + 1) % all.count } }
+        VStack(alignment: .leading, spacing: 8) {
+            // The head says it's Grok, so only another AI needs naming.
+            if s.sender != "Grok" {
+                Text(s.sender).font(.footnote.weight(.semibold)).foregroundStyle(Color.mute).padding(.horizontal, 6)
             }
-            .padding(.top, 34)
-            .sensoryFeedback(.selection, trigger: front)
-            .animation(.easeOut(duration: 0.2), value: all)
+            if s.type == "week_review" { WeekReviewCard(s: s) { decide(s, add: $0) } }
+            else if expanded { card(s) } else { line(s) }
         }
     }
 
     /// Folded: one line with the yes button. Tap the words to see the detail and the reason.
     private func line(_ s: Suggestion) -> some View {
         HStack(spacing: 10) {
-            Button { withAnimation(.snappy) { _ = expanded.insert(s.id) } } label: {
+            Button { withAnimation(.snappy) { expanded = true } } label: {
                 HStack(spacing: 8) {
                     if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex {
                         RoughCircle().fill(Color(hex: c)).frame(width: 12, height: 12)
@@ -233,7 +180,7 @@ struct SuggestionCards: View {
 
     private func card(_ s: Suggestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy) { _ = expanded.remove(s.id) } } label: {
+            Button { withAnimation(.snappy) { expanded = false } } label: {
                 HStack(spacing: 8) {
                     if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { RoughCircle().fill(Color(hex: c)).frame(width: 14, height: 14) }
                     Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)

@@ -271,28 +271,3 @@ struct DayWrapSection: View {
         }
     }
 }
-
-/// After the day ends: a quiet "Wrap up today →" line on the sheet, if there's anything to sort.
-struct WrapLink: View {
-    @Environment(\.modelContext) private var ctx
-    @Query(filter: #Predicate<TaskItem> { !$0.done }) private var open: [TaskItem]
-    let action: () -> Void
-
-    var body: some View {
-        let tomorrow = TaskItem.dayKey(Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now)
-        let left = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay != tomorrow }.count
-        if DayWrap.enabled && DayWrap.isEvening() && left > 0 {
-            Button(action: action) {
-                HStack {
-                    Text("Day's done: \(left) left to sort").foregroundStyle(Color.mute).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text("Wrap up →").fontWeight(.semibold).foregroundStyle(Color.ink)
-                }
-                .font(.footnote)
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}

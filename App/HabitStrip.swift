@@ -2,7 +2,8 @@ import SwiftUI
 import SwiftData
 
 /// Habits on every mode: one pill each that fills as you go. Tap to log one (a glass, the next
-/// step, or a tick); hold to open it. Once all are done the row folds to a single line.
+/// step, or a tick); hold to open it. Finished ones leave the row for a "2 done" pill at the end, which
+/// brings them back; once all are done the row folds to a single line.
 struct HabitStrip: View {
     @Environment(\.modelContext) private var ctx
     @Query(filter: #Predicate<TaskItem> { $0.isHabit }, sort: \TaskItem.createdAt) private var habits: [TaskItem]
@@ -32,7 +33,21 @@ struct HabitStrip: View {
                 } else {
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
-                            ForEach(today) { h in pill(h) }
+                            ForEach(today.filter { expanded || !$0.done }) { h in
+                                pill(h).transition(.scale(scale: 0.8).combined(with: .opacity))
+                            }
+                            if done > 0 {
+                                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                                    Text(expanded ? "Fold" : "\(done) done")
+                                        .font(.subheadline)
+                                        .foregroundStyle(Color.mute)
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 36)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint(expanded ? "Hides finished habits" : "Shows finished habits")
+                            }
                         }
                         .padding(.vertical, 2)
                     }

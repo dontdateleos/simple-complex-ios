@@ -61,6 +61,22 @@ targets:
     dependencies:
       - target: SimpleComplexWidgets
       - target: SimpleComplexWatch
+    scheme:
+      testTargets:
+        - SimpleComplexTests
+
+  # Checks on the clock and the habits: xcodebuild test. They run inside the app, on a database in memory.
+  SimpleComplexTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jordandf.simplecomplex.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: SimpleComplex
 
   SimpleComplexWidgets:
     type: app-extension

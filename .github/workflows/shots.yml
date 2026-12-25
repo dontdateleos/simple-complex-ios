@@ -91,6 +91,7 @@ jobs:
           shot 32-split    -shots time -shotMode Build -shotSplit 1
           shot 35-switched -shots focus -shotMode Build -shotSplit 1
           shot 33-picked   -shots focus -shotMode Build -shotRunning 42 -shotProject Website -shotFilter Website
+          shot 36-pull     -shots focus -shotMode Build -shotPull 1
           shot 23-sideways -shots focus -shotMode Build -shotRunning 42 -shotSideways 1
           shot 24-sideways -shots focus -shotMode Admin -shotRunning 12 -shotSideways 1
           shot 25-sideways -shots focus -shotMode Work -shotRunning 71 -shotSideways 1

@@ -1,0 +1,55 @@
+name: iCloud schema
+
+# Backup only works in TestFlight and App Store builds once iCloud's production side knows the app's
+# record types. This checks what's there and loads anything missing into the development side.
+# The last step is by hand, on purpose: CloudKit Console → Deploy Schema Changes.
+#
+# Needs one repository secret (Settings → Secrets and variables → Actions):
+#   CLOUDKIT_MANAGEMENT_TOKEN   CloudKit Console → your name → Settings → Tokens → Management Token
+# Run it from the Actions tab, or push a commit whose message contains [icloud].
+
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[icloud]')
+    runs-on: macos-latest
+    timeout-minutes: 10
+    env:
+      CLOUDKIT_MANAGEMENT_TOKEN: ${{ secrets.CLOUDKIT_MANAGEMENT_TOKEN }}
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      BOX: iCloud.com.jordandf.simplecomplex
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the token is there
+        run: |
+          if [ -z "$CLOUDKIT_MANAGEMENT_TOKEN" ]; then
+            echo "::error::Add the CLOUDKIT_MANAGEMENT_TOKEN secret first (the steps are at the top of this workflow)."; exit 1
+          fi
+
+      - name: What each side has now
+        run: |
+          for side in production development; do
+            xcrun cktool export-schema --team-id "$TEAM" --container-id "$BOX" --environment $side --output-file $side.ckdb
+            { echo "**$side before:**"; echo '```'; python3 cloudkit/schema.py missing $side.ckdb; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Load what's missing into development
+        run: |
+          python3 cloudkit/schema.py merge development.ckdb new.ckdb
+          if cmp -s development.ckdb new.ckdb; then echo "Development already has everything."; exit 0; fi
+          diff development.ckdb new.ckdb || true
+          xcrun cktool import-schema --team-id "$TEAM" --container-id "$BOX" --environment development --file new.ckdb
+
+      - name: Check it landed
+        run: |
+          xcrun cktool export-schema --team-id "$TEAM" --container-id "$BOX" --environment development --output-file after.ckdb
+          python3 cloudkit/schema.py missing after.ckdb | tee after.txt
+          grep -q "Nothing missing" after.txt
+          echo "Development is ready. Next: CloudKit Console → simple complex → Deploy Schema Changes." | tee -a "$GITHUB_STEP_SUMMARY"

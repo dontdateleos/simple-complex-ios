@@ -24,6 +24,9 @@ enum Shots {
     /// `-shotSideways 1`: the phone on its side.
     static var sideways: Bool { arg("-shotSideways") == "1" }
 
+    /// `-shotPull 1`: a task pulled to the right, about to start the clock.
+    static var pull: Bool { arg("-shotPull") == "1" }
+
     /// `-shotFilter <project>`: pick this project's chip. `-shotProject <project>`: the running clock counts toward it.
     /// `-shotAsk 1`: a stretch with no project, for "Was this Website?". `-shotSplit 1`: today's Build split between projects.
     static var filter: String? { arg("-shotFilter")?.lowercased() }
