@@ -62,6 +62,15 @@ jobs:
             SIMCTL_CHILD_TZ=Australia/Brisbane xcrun simctl launch "$UDID" "$BID" "$@"
             sleep 7
             xcrun simctl io "$UDID" screenshot "shots/$name.png"
+            # A plain white screen is around 90 KB: nothing drawn yet. Say whether it was slow or stuck.
+            for wait in 8 15; do
+              [ "$(stat -f%z "shots/$name.png")" -gt 95000 ] && return 0
+              case "$name" in *sideways*) return 0;; esac
+              echo "::warning::$name was blank, waiting $wait s more"
+              sleep $wait
+              xcrun simctl io "$UDID" screenshot "shots/$name.png"
+            done
+            [ "$(stat -f%z "shots/$name.png")" -gt 95000 ] || echo "::warning::$name is STILL blank: stuck, not slow"
           }
           shot 1-build   -shots focus -shotMode Build
           shot 2-work    -shots focus -shotMode Work -shotRunning 23

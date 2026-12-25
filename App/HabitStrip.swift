@@ -32,34 +32,36 @@ struct HabitStrip: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows your habits")
                 } else {
+                    HStack(spacing: 0) {
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
                             ForEach(today.filter { expanded || !$0.done }) { h in
                                 pill(h).transition(.scale(scale: 0.8).combined(with: .opacity))
                             }
-                            if done > 0 {
-                                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                                    Text(expanded ? "Fold" : "\(done) done")
-                                        .font(.subheadline)
-                                        .foregroundStyle(Color.mute)
-                                        .padding(.horizontal, 10)
-                                        .frame(height: 36)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityHint(expanded ? "Hides finished habits" : "Shows finished habits")
-                            }
                         }
                         .padding(.vertical, 2)
                     }
                     .scrollIndicators(.hidden)
-                    .scrollClipDisabled()
                     // Fade the right edge so a cut-off pill reads as "more this way".
                     .overlay(alignment: .trailing) {
                         LinearGradient(colors: [Color.paper.opacity(0), Color.paper], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 44)
-                            .padding(.trailing, -22)
+                            .frame(width: 24)
                             .allowsHitTesting(false)
+                    }
+                    // Outside the row, so it never scrolls or fades away.
+                    if done > 0 {
+                        Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                            Text(expanded ? "Fold" : "\(done) done")
+                                .font(.subheadline)
+                                .fixedSize()
+                                .foregroundStyle(Color.mute)
+                                .padding(.leading, 10)
+                                .frame(height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(expanded ? "Hides finished habits" : "Shows finished habits")
+                    }
                     }
                 }
             }
