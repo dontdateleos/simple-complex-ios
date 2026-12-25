@@ -164,6 +164,7 @@ private struct ModeEditor: View {
             } label: { Label("Auto-switch time", systemImage: "clock").foregroundStyle(accent) }
 
             Button("Delete mode", role: .destructive, action: delete)
+                .disabled(isFirst && isLast)
         } header: {
             Text(mode.name)
         } footer: {

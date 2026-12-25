@@ -138,7 +138,7 @@ struct YearData {
         let start = cal.date(from: DateComponents(year: d.year, month: 1, day: 1)) ?? cal.startOfDay(for: .now)
         let count = cal.range(of: .day, in: .year, for: start)?.count ?? 365
         let today = cal.ordinality(of: .day, in: .year, for: .now) ?? count
-        let rest = Set(modes.filter(\.isRest).map(\.id))
+        let rest = Store.restIDs(modes)
         var perDay = Array(repeating: [UUID: TimeInterval](), count: count)
         let sessions = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.end > start }))) ?? []
         for s in sessions {
@@ -148,7 +148,14 @@ struct YearData {
             if !rest.contains(s.modeID) { d.on += s.end.timeIntervalSince(s.start) }
         }
         if let since = Clock.runningSince, let m = Clock.activeModeID, today >= 1 {
-            perDay[today - 1][m, default: 0] += Date.now.timeIntervalSince(max(since, cal.startOfDay(for: .now)))
+            // The running stretch, a part for each day it covers.
+            var a = max(since, start)
+            while a < .now, let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: a)) {
+                let b = min(next, .now)
+                if let i = cal.ordinality(of: .day, in: .year, for: a), i <= count { perDay[i - 1][m, default: 0] += b.timeIntervalSince(a) }
+                if !rest.contains(m) { d.on += b.timeIntervalSince(a) }
+                a = next
+            }
         }
         d.days = perDay.map { day in day.filter { $0.value >= 60 }.max { $0.value < $1.value }?.key }
         d.future = max(count - today, 0)

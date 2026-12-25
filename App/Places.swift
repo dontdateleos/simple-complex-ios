@@ -132,6 +132,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
         guard let p = list.first(where: { $0.id.uuidString == id }), p.applies() else { return }
         let ctx = ModelContext(Store.container)
         guard let m = Store.mode(p.modeID, ctx) else { return }
+        Clock.settle(ctx)
         if Clock.isRunning && Clock.activeModeID == m.id { return }
         Clock.start(m.id, ctx)
         arrivedAt = id
@@ -143,6 +144,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
         guard arrivedAt == id, let p = list.first(where: { $0.id.uuidString == id }) else { return }
         arrivedAt = nil
         let ctx = ModelContext(Store.container)
+        Clock.settle(ctx)
         guard Clock.isRunning, Clock.activeModeID == p.modeID else { return }
         Clock.pause(ctx)
         tell("Left \(p.name)", "Stopped the clock in \(Store.mode(p.modeID, ctx)?.name ?? "that mode").")

@@ -14,6 +14,18 @@ struct AIKey: Decodable, Identifiable, Hashable {
     let last_used_at: String?
 }
 
+/// A waiting suggestion as the server sends it. One with an odd shape is kept, unnamed, so it can be let go
+/// and doesn't hold up the rest.
+private struct WaitingRow: Decodable {
+    let s: Suggestion
+    enum Keys: String, CodingKey { case id }
+    init(from decoder: Decoder) throws {
+        if let ok = try? Suggestion(from: decoder) { s = ok; return }
+        let id = try decoder.container(keyedBy: Keys.self).decode(String.self, forKey: .id)
+        s = Suggestion(id: id, type: "unreadable", payload: .init(), note: nil, from_label: nil, created_at: nil)
+    }
+}
+
 /// Something Grok sent.
 struct Suggestion: Decodable, Identifiable, Hashable {
     let id: String
@@ -164,11 +176,23 @@ final class GrokLink {
         set { Store.defaults.set(newValue, forKey: "grok.enabled") }
     }
 
+    /// Whether any key can read. With none, nothing is uploaded.
+    private var hasReader: Bool {
+        get { Store.defaults.object(forKey: "grok.reader") as? Bool ?? true }
+        set { Store.defaults.set(newValue, forKey: "grok.reader") }
+    }
+
+    /// Suggestions you've answered that the server may not know about yet: id → added or let go.
+    private var decided: [String: Bool] {
+        get { Store.defaults.dictionary(forKey: "grok.decided") as? [String: Bool] ?? [:] }
+        set { Store.defaults.set(newValue, forKey: "grok.decided") }
+    }
+
     // MARK: Upload
 
     /// Upload about ten seconds after the last change, so a burst of edits sends once.
     func changed() {
-        guard enabled, Backend.isConfigured else { return }
+        guard enabled, hasReader, Backend.isConfigured else { return }
         pending?.cancel()
         pending = Task { @MainActor in
             try? await Task.sleep(for: .seconds(10))
@@ -178,10 +202,11 @@ final class GrokLink {
     }
 
     func push() async {
-        guard enabled, Backend.isConfigured else { return }
+        guard enabled, hasReader, Backend.isConfigured else { return }
         do {
             let data = try await Backend.rpc("sc_push", ["p_data": Self.summary(ModelContext(Store.container))])
             pushedAt = Backend.date(try? JSONDecoder().decode(String.self, from: data)) ?? .now
+            Store.defaults.set(false, forKey: "grok.cleared")
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -190,6 +215,11 @@ final class GrokLink {
 
     /// On opening: upload, then fetch what's waiting.
     func refresh() async {
+        // Reinstalled: the keys outlived the app, so ask the server whether the link was on.
+        if Store.defaults.object(forKey: "grok.enabled") == nil && Keychain.get("sc.device") != nil {
+            await loadKeys()
+            return
+        }
         guard enabled, Backend.isConfigured else { return }
         await push()
         await loadSuggestions()
@@ -200,8 +230,15 @@ final class GrokLink {
     func loadSuggestions() async {
         guard enabled, Backend.isConfigured else { return }
         do {
+            let answered = decided
             let data = try await Backend.rpc("sc_waiting")
-            suggestions = try JSONDecoder().decode([Suggestion].self, from: data)
+            let waiting = try JSONDecoder().decode([WaitingRow].self, from: data).map(\.s)
+            suggestions = waiting.filter { decided[$0.id] == nil }
+            // Answered with no signal: tell the server again until it stops offering them.
+            for (id, add) in answered {
+                if waiting.contains(where: { $0.id == id }) { _ = try? await Backend.rpc("sc_decide", ["p_id": id, "p_add": add]) }
+                else { decided[id] = nil }
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -209,10 +246,12 @@ final class GrokLink {
 
     /// Add: apply it on the phone, then mark it added. Let go: just mark it.
     func decide(_ s: Suggestion, add: Bool, _ ctx: ModelContext) async -> String? {
+        guard decided[s.id] == nil else { return nil }
         var message: String?
         if add {
             do { message = try apply(s, ctx) } catch { return error.localizedDescription }
         }
+        decided[s.id] = add
         suggestions.removeAll { $0.id == s.id }
         _ = try? await Backend.rpc("sc_decide", ["p_id": s.id, "p_add": add])
         changed()
@@ -298,7 +337,7 @@ final class GrokLink {
 
     private func openTasks(in m: Mode, _ ctx: ModelContext) -> Int {
         let id = m.id
-        return (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id && !$0.done }))) ?? 0
+        return (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id && !$0.done && !$0.isHabit }))) ?? 0
     }
 
     private func apply(_ s: Suggestion, _ ctx: ModelContext) throws -> String {
@@ -318,9 +357,12 @@ final class GrokLink {
             guard let inner = s.inner else { return "Review read" }
             return try apply(inner, ctx)
         case "add_tasks":
+            // A mode that's been renamed or deleted since: say so, rather than put them somewhere else.
+            if clean(p.mode) != nil && named == nil && task(p.replaces, ctx) == nil { throw gone }
             guard let m = named ?? Store.mode(Clock.activeModeID, ctx) ?? modes.first else { throw gone }
             let proj = project(p.project, in: m, ctx)
             let items = (p.tasks ?? []).filter { !CaptureParser.clean($0.title).isEmpty }
+            guard !items.isEmpty else { throw Backend.Failure(message: "There were no tasks in that suggestion.") }
             let old = task(p.replaces, ctx)
             // A split keeps the old task's place in the list.
             let now = old?.createdAt ?? Date.now
@@ -337,6 +379,7 @@ final class GrokLink {
                     t.isHabit = true
                     if t.repeatSet.isEmpty { t.repeatSet = Set(1...7) }
                 }
+                if t.repeats && old != nil { let days = t.repeatSet; t.repeatSet = []; t.setRepeat(days) }
                 if item.timesADay > 1 && t.repeats { t.target = min(item.timesADay, 50) }
                 t.origin = s.sender
                 ctx.insert(t)
@@ -364,11 +407,13 @@ final class GrokLink {
             return "\(m.name) target set"
         case "auto_switch":
             guard let m = named else { throw gone }
-            m.rules = (p.times ?? []).compactMap { t in
+            let rules: [AutoRule] = (p.times ?? []).compactMap { t in
                 let hm = t.time.split(separator: ":").compactMap { Int($0) }
                 guard hm.count == 2, (0..<24).contains(hm[0]), (0..<60).contains(hm[1]) else { return nil }
                 return AutoRule(hour: hm[0], minute: hm[1], days: AutoRule.Days(rawValue: t.days ?? "weekdays") ?? .weekdays)
             }
+            guard rules.count == (p.times ?? []).count else { throw Backend.Failure(message: "Couldn't read those times.") }
+            m.rules = rules
             try? ctx.save()
             Clock.markPastFired(ctx)
             return "\(m.name) auto-switch updated"
@@ -455,9 +500,21 @@ final class GrokLink {
             struct Status: Decodable { let keys: [AIKey]; let pushed_at: String?; let last_read_at: String? }
             let st = try JSONDecoder().decode(Status.self, from: try await Backend.rpc("sc_status"))
             keys = st.keys
-            pushedAt = Backend.date(st.pushed_at)
+            hasReader = st.keys.contains(where: \.can_read)
+            pushedAt = hasReader ? Backend.date(st.pushed_at) : nil
             lastReadAt = Backend.date(st.last_read_at)
             error = nil
+            let wasOn = enabled
+            enabled = wasOn || !st.keys.isEmpty
+            if !hasReader {
+                // Nobody can read it any more, so stop sending and blank what's there.
+                pending?.cancel()
+                if st.pushed_at != nil && !Store.defaults.bool(forKey: "grok.cleared") {
+                    try await Backend.rpc("sc_push", ["p_data": [String: Any]()])
+                    Store.defaults.set(true, forKey: "grok.cleared")
+                }
+            }
+            if enabled && !wasOn { await refresh() }
         } catch {
             self.error = error.localizedDescription
         }
@@ -468,8 +525,8 @@ final class GrokLink {
         let data = try await Backend.rpc("sc_create_key", ["p_label": label, "p_read": canRead])
         let key = try JSONDecoder().decode(String.self, from: data)
         enabled = true
-        await push()
         await loadKeys()
+        await push()
         return key
     }
 
@@ -500,7 +557,7 @@ final class GrokLink {
             let totals = Clock.totals(on: day, ctx)
             if day >= weekStart { totals.forEach { week[$0.key, default: 0] += $0.value } }
             let named = modes.reduce(into: [String: Int]()) { $0[$1.name] = mins(totals[$1.id] ?? 0) }
-            days.append(["date": day.formatted(.iso8601.year().month().day()), "minutes": named])
+            days.append(["date": TaskItem.dayKey(day), "minutes": named])
         }
         let todayTotals = Clock.totals(on: today, ctx)
 
@@ -529,7 +586,7 @@ final class GrokLink {
                             "habit": t.isHabit, "times_a_day": t.target, "count_today": t.count(), "streak_days": t.streak(),
                             "steps": t.steps.map { ["title": $0.title, "days": $0.days.map { Weekday.short[$0 - 1] }] },
                             "done_last_7_days": last7.filter { t.wasDone(on: $0) }.count,
-                            "due_last_7_days": last7.filter { t.isDue(on: $0) && $0 >= cal.startOfDay(for: t.createdAt) }.count]
+                            "due_last_7_days": last7.filter { t.isDue(on: $0) && $0 >= t.routineStart }.count]
                 },
                 "done_last_7_days": mine.filter { $0.done && ($0.doneAt ?? .distantPast) > now.addingTimeInterval(-7 * 86400) }
                     .map { ["title": $0.title, "project": projName($0.projectID), "done": iso.string(from: $0.doneAt ?? now)] },
@@ -568,7 +625,7 @@ final class GrokLink {
         f.dateFormat = "HH:mm"
         let hm = { (d: Date) in f.string(from: d) }
         return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
-            .filter { !$0.isAllDay && $0.status != .canceled }
+            .filter { !$0.isAllDay && !CalendarSwitch.isOff($0) }
             .sorted { $0.startDate < $1.startDate }
             .prefix(20)
             .map { e in

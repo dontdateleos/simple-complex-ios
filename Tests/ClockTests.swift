@@ -15,6 +15,10 @@ class ClockCase: XCTestCase {
     private var saved: [String: Any] = [:]
     private var zone = NSTimeZone.default
 
+    /// Everything in the shared defaults a test might touch.
+    private static let keys = ["activeMode", "runningSince", "projectMarks", "lastActive", "block", "fired", "firedDay", "still.on",
+                               "clock.changedAt", "clock.appSince", "cal.return", "cal.fired", "restDeleted", "seed.modes", "seed.at", "wrap.min"]
+
     override func setUp() async throws {
         let schema = Schema([Mode.self, Project.self, TaskItem.self, SimpleComplex.Session.self])
         box = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
@@ -30,13 +34,11 @@ class ClockCase: XCTestCase {
         try ctx.save()
         Clock.runningSince = nil
         Clock.activeModeID = build.id
-        Store.defaults.removeObject(forKey: "projectMarks")
-        Store.defaults.removeObject(forKey: "lastActive")
-        Store.defaults.removeObject(forKey: "block")
+        for k in Self.keys where !["activeMode", "runningSince"].contains(k) { Store.defaults.removeObject(forKey: k) }
     }
 
     override func tearDown() async throws {
-        for k in ["activeMode", "runningSince", "projectMarks", "lastActive", "block", "fired", "firedDay"] {
+        for k in Self.keys {
             if let v = saved[k] { Store.defaults.set(v, forKey: k) } else { Store.defaults.removeObject(forKey: k) }
         }
         NSTimeZone.default = zone

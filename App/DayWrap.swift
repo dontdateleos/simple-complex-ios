@@ -30,6 +30,8 @@ enum DayWrap {
         #endif
         let c = Calendar.current.dateComponents([.hour, .minute], from: now)
         let m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        // A day that ends after midnight is over from then until 4.
+        if minutes < 4 * 60 { return m >= minutes && m < 4 * 60 }
         return m >= minutes || m < 4 * 60
     }
 
@@ -42,9 +44,25 @@ enum DayWrap {
         #endif
         let c = Calendar.current.dateComponents([.hour, .minute], from: now)
         let m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        if minutes < 4 * 60 { return m >= minutes && m < 4 * 60 ? min(Double(m - minutes) / 120, 1) * 0.2 : 0 }
         if m < 4 * 60 { return 0.2 }
         guard m >= minutes else { return 0 }
         return min(Double(m - minutes) / 120, 1) * 0.2
+    }
+
+    /// The day being wrapped up. Until 4am that's still yesterday, and "tomorrow" is the day that's begun.
+    static func day(_ now: Date = .now) -> Date {
+        #if DEBUG
+        if Shots.screen != nil { return now }
+        #endif
+        let cal = Calendar.current
+        guard cal.component(.hour, from: now) < 4 else { return now }
+        return cal.date(byAdding: .day, value: -1, to: now) ?? now
+    }
+
+    static func tomorrowKey(_ now: Date = .now) -> String {
+        let d = day(now)
+        return TaskItem.dayKey(Calendar.current.date(byAdding: .day, value: 1, to: d) ?? d)
     }
 
     // MARK: Numbers for the day
@@ -58,19 +76,20 @@ enum DayWrap {
     }
 
     static func today(_ ctx: ModelContext, now: Date = .now) -> Day {
-        let start = Calendar.current.startOfDay(for: now)
+        let date = Self.day(now)
+        let start = Calendar.current.startOfDay(for: date)
         let modes = Store.modes(ctx)
-        let rest = Set(modes.filter(\.isRest).map(\.id))
+        let rest = Store.restIDs(modes)
         let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         var day = Day()
-        day.on = Clock.totals(on: now, ctx).filter { !rest.contains($0.key) }.values.reduce(0, +)
+        day.on = Clock.totals(on: date, ctx).filter { !rest.contains($0.key) }.values.reduce(0, +)
         day.done = tasks.filter { !$0.isHabit && $0.done && ($0.doneAt ?? .distantPast) >= start }.count
-        let tomorrow = TaskItem.dayKey(Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now)
+        let tomorrow = tomorrowKey(now)
         // Leftovers: open one-off tasks, apart from ones already sent to tomorrow.
         day.leftovers = tasks.filter { !$0.done && !$0.repeats && !$0.isHabit && $0.focusDay != tomorrow }
-        let habits = tasks.filter { $0.isHabit && $0.isDue(on: now) }
+        let habits = tasks.filter { $0.isHabit && $0.isDue(on: date) }
         day.habits = habits.count
-        day.habitsDone = habits.filter(\.done).count
+        day.habitsDone = habits.filter { $0.wasDone(on: date) }.count
         return day
     }
 
@@ -128,7 +147,7 @@ struct WrapSheet: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                        Text(DayWrap.day().formatted(.dateTime.weekday(.wide).day().month(.wide)))
                             .font(.subheadline).foregroundStyle(Color.mute)
                         HStack(alignment: .top, spacing: 12) {
                             stat(day.on < 60 ? "0m" : fmt(day.on), "on")
@@ -229,7 +248,7 @@ struct WrapSheet: View {
     }
 
     private func tomorrow(_ t: TaskItem) {
-        t.focusDay = TaskItem.dayKey(Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now)
+        t.focusDay = DayWrap.tomorrowKey()
         try? ctx.save()
         sorted.insert(t.id)
     }

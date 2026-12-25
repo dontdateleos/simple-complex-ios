@@ -126,12 +126,14 @@ struct CaptureSheet: View {
     }
 
     private func sort() async {
-        let drafts = parsed()
+        let drafts = parsed(), before = text
         sorting = true; note = ""
         defer { sorting = false }
         let catalog = modes.map { m in (m.name, projects.filter { $0.modeID == m.id }.map(\.name)) }
         do {
             let result = try await Sorter.sort(drafts.map(\.title), modes: catalog)
+            // You kept typing: this sort is missing those lines, so leave the text as it is.
+            guard text == before else { return }
             preview = drafts.enumerated().map { i, d in
                 guard i < result.count else { return d }
                 let r = result[i]

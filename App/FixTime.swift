@@ -207,24 +207,24 @@ struct RangeHandles: View {
                     .offset(x: x(start))
                 handle(at: x(start)) { px in
                     let d = FixTime.snap(date(px))
-                    start = min(max(d, lower), end.addingTimeInterval(-300))
+                    start = max(min(d, end.addingTimeInterval(-300)), lower)
                 }
                 .accessibilityLabel("Start")
                 .accessibilityValue(start.formatted(date: .omitted, time: .shortened))
                 .accessibilityAdjustableAction { dir in
                     let d = start.addingTimeInterval(dir == .increment ? 300 : -300)
-                    start = min(max(d, lower), end.addingTimeInterval(-300))
+                    start = max(min(d, end.addingTimeInterval(-300)), lower)
                 }
                 if !fixedEnd {
                     handle(at: x(end)) { px in
                         let d = FixTime.snap(date(px))
-                        end = max(min(d, upper), start.addingTimeInterval(300))
+                        end = min(max(d, start.addingTimeInterval(300)), upper)
                     }
                     .accessibilityLabel("End")
                     .accessibilityValue(end.formatted(date: .omitted, time: .shortened))
                     .accessibilityAdjustableAction { dir in
                         let d = end.addingTimeInterval(dir == .increment ? 300 : -300)
-                        end = max(min(d, upper), start.addingTimeInterval(300))
+                        end = min(max(d, start.addingTimeInterval(300)), upper)
                     }
                 }
             }

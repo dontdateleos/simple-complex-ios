@@ -19,6 +19,8 @@ struct TimeSheet: View {
     private let refresh = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        // Read, so the numbers redraw on each tick, and the lists you've opened stay open.
+        let _ = tick
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -29,7 +31,6 @@ struct TimeSheet: View {
                 }
                 .padding(.horizontal, 22)
                 .padding(.bottom, 48)
-                .id(tick)
             }
             .background(Color.paper)
             .navigationTitle("Today")
@@ -46,7 +47,7 @@ struct TimeSheet: View {
 
     private func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
     private func name(_ id: UUID) -> String { modes.first { $0.id == id }?.name ?? "Deleted mode" }
-    private func isRest(_ id: UUID) -> Bool { modes.first { $0.id == id }?.isRest ?? false }
+    private func isRest(_ id: UUID) -> Bool { Store.restIDs(modes).contains(id) }
 
     // MARK: Projects
 
@@ -192,7 +193,14 @@ struct TimeSheet: View {
         let lower = i > 0 ? sorted[i - 1].end : Calendar.current.startOfDay(for: s.start)
         // The running stretch moves as one, even when it has changed project partway.
         if s.live, let first = sorted.firstIndex(where: \.live) {
-            editing = .live(since: sorted[first].start, lower: first > 0 ? sorted[first - 1].end : Calendar.current.startOfDay(for: s.start))
+            let day = Calendar.current.startOfDay(for: s.start)
+            // Started before midnight: today's list only shows the part since, so use the real start.
+            if let since = Clock.runningSince, since < day {
+                let before = sessions.map(\.end).filter { $0 <= since }.max() ?? .distantPast
+                editing = .live(since: since, lower: max(before, Calendar.current.startOfDay(for: since)))
+            } else {
+                editing = .live(since: sorted[first].start, lower: first > 0 ? sorted[first - 1].end : day)
+            }
             return
         }
         let upper = i + 1 < sorted.count ? sorted[i + 1].start : min(.now, Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: s.start))!)
@@ -229,7 +237,7 @@ struct TimeSheet: View {
     }
 
     private func delete(_ id: UUID) {
-        if let s = sessions.first(where: { $0.id == id }) { ctx.delete(s); try? ctx.save(); tick += 1 }
+        if let s = sessions.first(where: { $0.id == id }) { ctx.delete(s); try? ctx.save(); Clock.changed(ctx); tick += 1 }
     }
 
     // MARK: Week
@@ -273,7 +281,9 @@ struct TimeSheet: View {
     private var history: some View {
         let cal = Calendar.current
         var dayStarts = Set(sessions.map { cal.startOfDay(for: $0.start) })
-        if app.runningSince != nil { dayStarts.insert(cal.startOfDay(for: .now)) }
+        if var day = app.runningSince.map({ cal.startOfDay(for: $0) }) {
+            while day <= .now { dayStarts.insert(day); day = cal.date(byAdding: .day, value: 1, to: day)! }
+        }
         let done = tasks.filter { $0.done && $0.doneAt != nil }
         done.forEach { dayStarts.insert(cal.startOfDay(for: $0.doneAt!)) }
         let list = dayStarts.sorted(by: >).prefix(90)
@@ -483,7 +493,7 @@ struct Recap {
     @MainActor
     static func make(_ ctx: ModelContext, modes: [Mode]) -> Recap {
         let cal = Calendar.current
-        let rest = Set(modes.filter(\.isRest).map(\.id))
+        let rest = Store.restIDs(modes)
         var r = Recap()
         var byMode: [UUID: TimeInterval] = [:]
         for i in 0..<14 {

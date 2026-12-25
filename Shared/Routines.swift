@@ -53,6 +53,41 @@ extension TaskItem {
     var repeats: Bool { !repeatSet.isEmpty }
     var hasDetail: Bool { repeats || !note.isEmpty || !steps.isEmpty }
 
+    /// Change the days it comes back on, keeping what's ticked today in line.
+    func setRepeat(_ days: Set<Int>, now: Date = .now) {
+        let was = repeats
+        repeatSet = days
+        guard was != repeats else { return }
+        var t = ticks
+        let today = Self.dayKey(now)
+        if repeats {
+            // Its record starts now, not on the day it was first written down.
+            if !t.keys.contains(where: { $0.first?.isNumber == true }) { t["since"] = [today] }
+            if let once = t.removeValue(forKey: "once") { t[today] = once }
+            ticks = t
+            if done, let at = doneAt, Self.dayKey(at) == today { setDone(true, on: at, steps: false) }
+        } else {
+            t["once"] = (t[today] ?? []).filter { $0 != "done" }
+            ticks = t
+        }
+    }
+
+    /// Change how many times a day, and whether today's count already gets there.
+    func setTarget(_ n: Int, now: Date = .now) {
+        target = n
+        guard counted else { return }
+        let hit = count(on: now) >= target
+        if hit != done { setDone(hit, on: now, steps: false) }
+    }
+
+    /// The first day its record counts from.
+    var routineStart: Date {
+        let cal = Calendar.current
+        if let n = ticks["since"]?.first?.split(separator: "-").compactMap({ Int($0) }), n.count == 3,
+           let d = cal.date(from: DateComponents(year: n[0], month: n[1], day: n[2])) { return cal.startOfDay(for: d) }
+        return cal.startOfDay(for: createdAt)
+    }
+
     /// A one-off task is always due; a routine only on its days.
     func isDue(on date: Date = .now) -> Bool { !repeats || repeatSet.contains(Weekday.of(date)) }
 
@@ -112,13 +147,14 @@ extension TaskItem {
     /// Days in a row it was done, counting today only once it's done.
     func streak(now: Date = .now) -> Int {
         let cal = Calendar.current
+        let t = ticks, days = repeatSet, start = routineStart
+        func did(_ d: Date) -> Bool { t[Self.dayKey(d)]?.contains("done") == true }
         var day = cal.startOfDay(for: now), run = 0
-        if !wasDone(on: day) { day = cal.date(byAdding: .day, value: -1, to: day)! }
-        let start = cal.startOfDay(for: createdAt)
-        for _ in 0..<62 {
-            if day < start { break }
-            if isDue(on: day) {
-                if wasDone(on: day) { run += 1 } else { break }
+        if !did(day) { day = cal.date(byAdding: .day, value: -1, to: day)! }
+        while day >= start && run < 800 {
+            if days.isEmpty || days.contains(Weekday.of(day)) {
+                guard did(day) else { break }
+                run += 1
             }
             day = cal.date(byAdding: .day, value: -1, to: day)!
         }
@@ -128,10 +164,11 @@ extension TaskItem {
     /// (done, due) over the last `days` days, today included.
     func record(days: Int = 28, now: Date = .now) -> (Int, Int) {
         let cal = Calendar.current
-        let start = cal.startOfDay(for: createdAt)
+        let start = routineStart
+        let t = ticks
         let list = (0..<days).compactMap { cal.date(byAdding: .day, value: -$0, to: cal.startOfDay(for: now)) }
             .filter { $0 >= start && isDue(on: $0) }
-        return (list.filter { wasDone(on: $0) }.count, list.count)
+        return (list.filter { t[Self.dayKey($0)]?.contains("done") == true }.count, list.count)
     }
 
     /// (done, total) for today: a count, or steps.
@@ -169,10 +206,13 @@ extension TaskItem {
         list.removeAll { $0 == "done" }
         if value && repeats { list.append("done") }
         t[k] = list
-        // Keep about two months of routine history.
-        if repeats, let cut = Calendar.current.date(byAdding: .day, value: -62, to: date) {
-            let c = Self.dayKey(cut)
-            t = t.filter { $0.key == "once" || $0.key >= c }
+        // Keep two months of steps and counts, and two years of just "done", for the streak.
+        let cal = Calendar.current
+        if repeats, let cut = cal.date(byAdding: .day, value: -62, to: date), let old = cal.date(byAdding: .day, value: -800, to: date) {
+            let c = Self.dayKey(cut), o = Self.dayKey(old)
+            for (k, v) in t where k.first?.isNumber == true && k < c {
+                t[k] = k >= o && v.contains("done") ? ["done"] : nil
+            }
         }
         ticks = t
     }

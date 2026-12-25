@@ -20,6 +20,7 @@ struct ModeFocusFilter: SetFocusFilterIntent {
         // With no mode chosen there's nothing to switch to, so leave the clock alone.
         guard let mode else { return .result() }
         let ctx = ModelContext(Store.container)
+        Clock.settle(ctx)
         if startClock { Clock.start(mode.id, ctx) } else { Clock.select(mode.id, ctx) }
         return .result()
     }

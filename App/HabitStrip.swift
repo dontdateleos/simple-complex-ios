@@ -13,6 +13,7 @@ struct HabitStrip: View {
     var body: some View {
         let today = habits.filter { $0.isDue() }
         let done = today.filter(\.done).count
+        VStack(spacing: 0) {
         if !today.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 if done == today.count && !expanded {
@@ -66,12 +67,14 @@ struct HabitStrip: View {
             .padding(.bottom, 12)
             .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
             .padding(.bottom, 6)
-            .sheet(item: $open) { TaskDetailSheet(task: $0) }
             .onChange(of: done == today.count) { _, all in if all { expanded = false } }
             #if DEBUG
             .onAppear { if Shots.screen == "habit" { open = today.first { $0.counted } } }
             #endif
         }
+        }
+        // Out here, so changing the last habit's days doesn't close the sheet you're doing it in.
+        .sheet(item: $open) { TaskDetailSheet(task: $0) }
     }
 
     private func pill(_ h: TaskItem) -> some View {

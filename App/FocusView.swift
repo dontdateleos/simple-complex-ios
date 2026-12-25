@@ -21,6 +21,8 @@ struct FocusView: View {
     @State private var confirmDelete: Mode?
     @State private var showWrap = false
     @State private var showYear = false
+    /// Held here rather than in its row, so the sheet stays open when a change moves the task off this list.
+    @State private var openTask: TaskItem?
     @State private var shotGap: TimeEditTarget?
     @FocusState private var addFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,6 +92,7 @@ struct FocusView: View {
         .sheet(isPresented: $showModes, onDismiss: { app.refresh() }) { ModesSheet() }
         .sheet(isPresented: $showWrap) { WrapSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showYear) { YearSheet() }
+        .sheet(item: $openTask) { TaskDetailSheet(task: $0) }
         .sheet(item: $shotGap) { TimeEditSheet(target: $0) }
         .confirmationDialog("Delete \(confirmDelete?.name ?? "mode")?",
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
@@ -121,8 +124,7 @@ struct FocusView: View {
             Store.seedIfNeeded(ctx)
             Store.migratePalette(ctx)
             Store.resetRoutines(ctx)
-            runAuto()
-            checkStill()
+            catchUp()
             app.refresh()
             Nudges.reschedule(ctx)
             openWrapIfAsked()
@@ -131,7 +133,7 @@ struct FocusView: View {
         .onChange(of: scenePhase) { old, phase in
             // Back from the background: show the mode the clock is in again.
             if phase == .active && old == .background { app.viewID = nil }
-            if phase == .active { app.refresh(); runAuto(); checkStill(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
+            if phase == .active { app.refresh(); catchUp(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
@@ -141,6 +143,11 @@ struct FocusView: View {
             Nudges.scheduleBlock(ctx)
         }
         .onReceive(autoTimer) { _ in runAuto() }
+        // Paused or switched from the watch, a notification, a place: show it straight away.
+        .onReceive(NotificationCenter.default.publisher(for: WatchLink.clockChanged)) { _ in app.refresh() }
+        .onChange(of: projects.map(\.id)) { _, ids in
+            if let f = projectFilter, !ids.contains(f) { projectFilter = nil }
+        }
         .onReceive(NotificationCenter.default.publisher(for: DayWrap.openNotice)) { _ in openWrapIfAsked() }
         .onChange(of: hex) { old, new in pour(from: old, to: new) }
         .onOpenURL { handle($0) }
@@ -524,17 +531,17 @@ struct FocusView: View {
                     // Under All: tasks with no project first, then one small heading per project.
                     let ids = Set(modeProjects.map(\.id))
                     ForEach(visible.filter { $0.projectID.map { !ids.contains($0) } ?? true }) { t in
-                        TaskRow(task: t, tint: tint, onTint: onTint)
+                        TaskRow(task: t, tint: tint, onTint: onTint) { openTask = t }
                     }
                     ForEach(modeProjects) { p in
                         let mine = visible.filter { $0.projectID == p.id }
                         if !mine.isEmpty {
                             projectHeading(p, done: mine.filter(\.done).count, of: mine.count)
-                            ForEach(mine) { t in TaskRow(task: t, tint: tint, onTint: onTint) }
+                            ForEach(mine) { t in TaskRow(task: t, tint: tint, onTint: onTint) { openTask = t } }
                         }
                     }
                 } else {
-                    ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint) }
+                    ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint) { openTask = t } }
                 }
                 if visible.isEmpty {
                     // The blob, resting, in the mode's colour.
@@ -714,16 +721,25 @@ struct FocusView: View {
         Clock.touch()
     }
 
+    /// Opening the app, in the order things happened: an event that ended, a clock left running, then anything due now.
+    private func catchUp() {
+        if let msg = CalendarSwitch.settle(ctx) { app.refresh(); app.show(msg) }
+        checkStill()
+        runAuto()
+    }
+
     private func runAuto() {
+        Store.tidySeeds(ctx)
         Store.resetRoutines(ctx)
-        if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
         if let msg = CalendarSwitch.check(ctx) { app.refresh(); app.show(msg) }
+        if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
     }
 
     /// simplecomplex://mode/build switches to that mode and starts the clock.
     private func handle(_ url: URL) {
         guard url.host == "mode", let name = url.pathComponents.dropFirst().first?.lowercased(),
               let m = modes.first(where: { $0.name.lowercased() == name }) else { return }
+        Clock.settle(ctx)
         Clock.start(m.id, ctx)
         app.refresh()
     }
@@ -734,10 +750,10 @@ struct TaskRow: View {
     @Bindable var task: TaskItem
     let tint: Color
     let onTint: Color
+    let open: () -> Void
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Environment(AppModel.self) private var app
-    @State private var showDetail = false
     /// How far the row is pulled to the right, and whether letting go would start the clock.
     @State private var pull: CGFloat = 0
     private var armed: Bool { pull >= 72 }
@@ -804,7 +820,7 @@ struct TaskRow: View {
             }
 
             if task.hasDetail {
-                Button { showDetail = true } label: {
+                Button(action: open) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.mute)
@@ -818,10 +834,9 @@ struct TaskRow: View {
         .padding(.vertical, task.hasDetail || subline != nil ? 10 : 14)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
         .contentShape(Rectangle())
-        .sheet(isPresented: $showDetail) { TaskDetailSheet(task: task) }
         #if DEBUG
         .onAppear {
-            if Shots.screen == "detail" && task.title == "Evening skincare" { showDetail = true }
+            if Shots.screen == "detail" && task.title == "Evening skincare" { open() }
             if Shots.pull && task.title == "Send the invoice to Rooms" { pull = 84 }
         }
         #endif
@@ -829,7 +844,7 @@ struct TaskRow: View {
             if !task.done {
                 Button { startHere() } label: { Label("Start the clock on this", systemImage: "play") }
             }
-            Button { showDetail = true } label: {
+            Button(action: open) {
                 Label(task.hasDetail ? "Open" : "Add steps or a note", systemImage: "list.bullet")
             }
             Menu("Move to") {

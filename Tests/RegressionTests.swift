@@ -1,0 +1,233 @@
+import XCTest
+import SwiftData
+@testable import SimpleComplex
+
+/// One test per way the clock has lost, invented or misfiled time. The names say what must stay true.
+@MainActor
+final class ForgottenClockTests: ClockCase {
+    func testAForgottenClockEndsAtTheLastTouch() {
+        Clock.start(build.id, ctx, from: ago(16 * 60))
+        Clock.lastActive = ago(16 * 60 - 5)
+        XCTAssertTrue(Clock.settle(ctx), "The widget's Pause must not start it again")
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(hours(sessions()) * 60, 5, accuracy: 0.1)
+    }
+
+    func testAClockYouTouchedLatelyRunsOn() {
+        Clock.start(build.id, ctx, from: ago(16 * 60))
+        Clock.lastActive = ago(30)
+        XCTAssertFalse(Clock.settle(ctx))
+        XCTAssertTrue(Clock.isRunning)
+    }
+
+    func testAnAutoSwitchLeavesALaterStartAlone() throws {
+        let now = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        let minutes = now.hour! * 60 + now.minute!
+        try XCTSkipIf(minutes < 60, "Too close to midnight to have an earlier time today")
+        work.rules = [AutoRule(hour: (minutes - 40) / 60, minute: (minutes - 40) % 60, days: .everyDay)]
+        try ctx.save()
+        Clock.start(build.id, ctx, from: ago(10))
+        XCTAssertNil(Clock.autoCheck(ctx))
+        XCTAssertEqual(Clock.activeModeID, build.id)
+        // One that was already going when the time came does switch.
+        Store.defaults.removeObject(forKey: "fired")
+        Clock.runningSince = ago(55)
+        XCTAssertEqual(Clock.autoCheck(ctx)?.id, work.id)
+        XCTAssertTrue(Clock.startedByApp)
+    }
+}
+
+@MainActor
+final class WatchTests: ClockCase {
+    func testATapOutOfRangeCountsFromTheTap() {
+        Clock.start(build.id, ctx, from: ago(120))
+        Clock.changedAt = ago(120)
+        WatchLink.perform("pause", id: nil, tapped: ago(60), ctx)
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(hours(sessions()), 1, accuracy: 0.01)
+        WatchLink.perform("pause", id: nil, tapped: ago(50), ctx)
+        XCTAssertFalse(Clock.isRunning, "Pausing twice is still paused")
+        WatchLink.perform("start", id: work.id, tapped: ago(40), ctx)
+        XCTAssertEqual(Clock.activeModeID, work.id)
+        XCTAssertEqual(Clock.runningSince!.timeIntervalSince(ago(40)), 0, accuracy: 1)
+    }
+
+    func testATapFromBeforeTheLastChangeIsIgnored() {
+        Clock.start(build.id, ctx, from: ago(5))
+        WatchLink.perform("pause", id: nil, tapped: ago(60), ctx)
+        XCTAssertTrue(Clock.isRunning)
+    }
+
+    func testRingsMoveAndStartTheDayEmpty() {
+        let m = WatchState.Mode(id: UUID(), name: "Build", hex: "#2626D1", progress: 0.5, seconds: 1800, goal: 3600)
+        let noon = at("2025-06-10 12:00")
+        var s = WatchState(modes: [m], active: m.id, since: at("2025-06-10 11:30"), sent: noon)
+        XCTAssertEqual(s.progress(m, at: noon), 0.5, accuracy: 0.001)
+        XCTAssertEqual(s.progress(m, at: at("2025-06-10 12:15")), 0.75, accuracy: 0.001)
+        XCTAssertEqual(s.stretches(at: at("2025-06-10 12:15")).last?.end, at("2025-06-10 12:15"))
+        s.since = nil
+        XCTAssertEqual(s.progress(m, at: at("2025-06-11 07:00")), 0)
+        XCTAssertTrue(s.stretches(at: at("2025-06-11 07:00")).isEmpty)
+    }
+}
+
+@MainActor
+final class CalendarTests: ClockCase {
+    private func event(_ m: Mode, _ from: String, _ to: String, tapped: String) {
+        CalendarSwitch.apply(modeID: m.id, key: "\(m.name)\(from)", start: at(from), end: at(to), ctx, now: at(tapped))
+    }
+
+    func testAStretchStartedAfterTheEventStays() {
+        event(work, "2025-06-10 09:00", "2025-06-10 09:30", tapped: "2025-06-10 09:01")
+        Clock.pause(ctx, at: at("2025-06-10 09:25"))
+        Clock.start(work.id, ctx, from: at("2025-06-10 09:45"))
+        CalendarSwitch.settle(ctx, now: at("2025-06-10 10:30"))
+        XCTAssertEqual(Clock.runningSince, at("2025-06-10 09:45"))
+    }
+
+    func testBackToBackEventsEndWhereTheyShould() {
+        event(work, "2025-06-10 09:00", "2025-06-10 10:00", tapped: "2025-06-10 09:01")
+        event(build, "2025-06-10 10:00", "2025-06-10 11:00", tapped: "2025-06-10 10:01")
+        CalendarSwitch.settle(ctx, now: at("2025-06-10 11:30"))
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(sessions().map(\.modeID), [work.id, build.id])
+        XCTAssertEqual(hours(sessions()), 2, accuracy: 0.01)
+    }
+
+    func testAnEventInsideAnotherGoesBackToIt() {
+        event(work, "2025-06-10 09:00", "2025-06-10 12:00", tapped: "2025-06-10 09:01")
+        event(build, "2025-06-10 10:00", "2025-06-10 11:00", tapped: "2025-06-10 10:01")
+        CalendarSwitch.settle(ctx, now: at("2025-06-10 12:30"))
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(sessions().map(\.modeID), [work.id, build.id, work.id])
+        XCTAssertEqual(sessions().last?.end, at("2025-06-10 12:00"))
+    }
+
+    func testOverlappingEventsInOneModeLastUntilTheLaterEnd() {
+        Clock.activeModeID = build.id
+        Clock.start(build.id, ctx, from: at("2025-06-10 08:00"))
+        event(work, "2025-06-10 09:00", "2025-06-10 10:00", tapped: "2025-06-10 09:01")
+        event(work, "2025-06-10 09:30", "2025-06-10 11:00", tapped: "2025-06-10 09:31")
+        CalendarSwitch.settle(ctx, now: at("2025-06-10 10:30"))
+        XCTAssertEqual(Clock.activeModeID, work.id)
+        CalendarSwitch.settle(ctx, now: at("2025-06-10 11:30"))
+        XCTAssertEqual(Clock.activeModeID, build.id)
+        XCTAssertEqual(Clock.runningSince, at("2025-06-10 11:00"))
+    }
+
+    func testOverlappingEventsInTwoModesGoBackPastBoth() {
+        Clock.start(build.id, ctx, from: at("2025-06-10 08:00"))
+        let gym = Mode(name: "Gym", colorHex: "#9CC3E6", order: 2)
+        ctx.insert(gym)
+        event(work, "2025-06-10 09:00", "2025-06-10 10:00", tapped: "2025-06-10 09:01")
+        event(gym, "2025-06-10 09:30", "2025-06-10 11:00", tapped: "2025-06-10 09:31")
+        CalendarSwitch.settle(ctx, now: at("2025-06-10 11:30"))
+        XCTAssertEqual(Clock.activeModeID, build.id)
+        XCTAssertEqual(Clock.runningSince, at("2025-06-10 11:00"))
+    }
+}
+
+@MainActor
+final class KeepingThingsTests: ClockCase {
+    private func all() -> [TaskItem] { (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? [] }
+
+    func testDeletingAModeKeepsHabits() {
+        let water = TaskItem(modeID: work.id, projectID: nil, title: "Water")
+        water.isHabit = true
+        water.setRepeat(Set(1...7))
+        ctx.insert(water)
+        ctx.insert(TaskItem(modeID: work.id, projectID: nil, title: "Invoice"))
+        Store.deleteMode(work, ctx)
+        XCTAssertEqual(all().map(\.title), ["Water"])
+        XCTAssertEqual(all().first?.modeID, build.id)
+    }
+
+    func testTheLastModeStays() {
+        Store.deleteMode(work, ctx)
+        Store.deleteMode(build, ctx)
+        XCTAssertEqual(Store.modes(ctx).count, 1)
+    }
+
+    func testDeletedOffTimeIsStillOff() throws {
+        let off = Mode(name: "Off", colorHex: "#C5CDC5", order: 2)
+        ctx.insert(off)
+        try ctx.save()
+        let id = off.id
+        Store.deleteMode(off, ctx)
+        XCTAssertTrue(Store.restIDs(Store.modes(ctx)).contains(id))
+    }
+
+    func testStartingModesGiveWayToYoursFromICloud() throws {
+        // What a new phone makes for itself, with an hour already logged in it.
+        let w = Mode(name: "Work", colorHex: "#4A4744", order: 0), b = Mode(name: "Build", colorHex: "#2626D1", order: 1)
+        ctx.insert(w); ctx.insert(b)
+        ctx.insert(TaskItem(modeID: b.id, projectID: nil, title: "New"))
+        ctx.insert(SimpleComplex.Session(modeID: b.id, start: ago(90), end: ago(30)))
+        try ctx.save()
+        Clock.activeModeID = b.id
+        Store.defaults.set([w.id.uuidString, b.id.uuidString], forKey: "seed.modes")
+        Store.defaults.set(Date.now.timeIntervalSince1970, forKey: "seed.at")
+        Store.tidySeeds(ctx)
+        XCTAssertEqual(Set(Store.modes(ctx).map(\.id)), [work.id, build.id])
+        XCTAssertEqual(Clock.activeModeID, build.id)
+        XCTAssertEqual(all().first?.modeID, build.id)
+        XCTAssertEqual(sessions().first?.modeID, build.id)
+        XCTAssertEqual(Store.projects(ctx).count, 2)
+    }
+
+    func testAFreshInstallKeepsItsStartingModes() throws {
+        Store.defaults.set([work.id.uuidString, build.id.uuidString], forKey: "seed.modes")
+        Store.defaults.set(Date.now.timeIntervalSince1970, forKey: "seed.at")
+        // Halfway through typing "Workshop" as a new mode's name.
+        ctx.insert(Mode(name: "Work", colorHex: "#9CC3E6", order: 2))
+        try ctx.save()
+        Store.tidySeeds(ctx)
+        XCTAssertEqual(Store.modes(ctx).count, 3)
+    }
+
+    func testLongStreaksKeepCounting() {
+        let t = TaskItem(modeID: work.id, projectID: nil, title: "Read", createdAt: at("2025-01-01 08:00"))
+        t.setRepeat(Set(1...7), now: at("2025-01-01 08:00"))
+        ctx.insert(t)
+        let first = at("2025-01-01 20:00")
+        for d in 0..<100 { t.setDone(true, on: Calendar.current.date(byAdding: .day, value: d, to: first)!) }
+        XCTAssertEqual(t.streak(now: Calendar.current.date(byAdding: .day, value: 99, to: first)!), 100)
+    }
+
+    func testMakingAnOldTaskRepeatStartsItsRecordToday() {
+        let t = TaskItem(modeID: work.id, projectID: nil, title: "Stretch", createdAt: at("2025-06-01 08:00"))
+        let now = at("2025-06-20 09:00")
+        t.setDone(true, on: at("2025-06-20 08:00"))
+        t.setRepeat(Set(1...7), now: now)
+        XCTAssertEqual(t.record(now: now).0, 1)
+        XCTAssertEqual(t.record(now: now).1, 1)
+        XCTAssertEqual(t.streak(now: now), 1)
+    }
+
+    func testLoweringTheTargetTicksIt() {
+        let t = TaskItem(modeID: work.id, projectID: nil, title: "Water")
+        t.setRepeat(Set(1...7))
+        t.setTarget(8)
+        t.addCount(5)
+        t.setTarget(4)
+        XCTAssertTrue(t.done)
+        t.setTarget(6)
+        XCTAssertFalse(t.done)
+    }
+
+    func testTitlesKeepTheirNumbers() {
+        XCTAssertEqual(CaptureParser.clean("1.1 release notes"), "1.1 release notes")
+        XCTAssertEqual(CaptureParser.clean("3.5mm cable"), "3.5mm cable")
+        XCTAssertEqual(CaptureParser.clean("1. Buy milk"), "Buy milk")
+    }
+
+    func testADayThatEndsAfterMidnight() {
+        DayWrap.minutes = 60
+        XCTAssertFalse(DayWrap.isEvening(at("2025-06-10 10:00")))
+        XCTAssertTrue(DayWrap.isEvening(at("2025-06-10 01:30")))
+        DayWrap.minutes = 18 * 60
+        XCTAssertTrue(DayWrap.isEvening(at("2025-06-10 19:00")))
+        XCTAssertEqual(DayWrap.tomorrowKey(at("2025-06-10 00:30")), "2025-06-10", "Before 4am, tomorrow is the day that's begun")
+        XCTAssertEqual(DayWrap.tomorrowKey(at("2025-06-10 19:00")), "2025-06-11")
+    }
+}

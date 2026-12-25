@@ -21,7 +21,12 @@ struct BlockProvider: TimelineProvider {
         completion(BlockEntry(date: .now, state: WatchState.saved))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<BlockEntry>) -> Void) {
-        completion(Timeline(entries: [BlockEntry(date: .now, state: WatchState.saved)], policy: .after(.now.addingTimeInterval(900))))
+        // Midnight too, so the ring and ribbon start the new day empty.
+        let state = WatchState.saved
+        var entries = [BlockEntry(date: .now, state: state)]
+        let midnight = Calendar.current.startOfDay(for: .now.addingTimeInterval(86400))
+        if midnight.timeIntervalSinceNow < 900 { entries.append(BlockEntry(date: midnight, state: state)) }
+        completion(Timeline(entries: entries, policy: .after(.now.addingTimeInterval(900))))
     }
 }
 
@@ -72,7 +77,7 @@ struct BlockComplicationView: View {
             ProgressView(timerInterval: since...end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .tint(ring)
         } else {
-            Gauge(value: s.current?.progress ?? 0) { EmptyView() }.tint(ring)
+            Gauge(value: s.current.map { s.progress($0, at: entry.date) } ?? 0) { EmptyView() }.tint(ring)
         }
     }
 
@@ -82,7 +87,7 @@ struct BlockComplicationView: View {
             let d0 = Calendar.current.startOfDay(for: entry.date)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.15))
-                ForEach(Array(s.ribbon.enumerated()), id: \.offset) { _, r in
+                ForEach(Array(s.stretches(at: entry.date).enumerated()), id: \.offset) { _, r in
                     Color(watchRing: r.hex)
                         .frame(width: max(g.size.width * r.end.timeIntervalSince(r.start) / 86400, 1.5))
                         .offset(x: g.size.width * r.start.timeIntervalSince(d0) / 86400)

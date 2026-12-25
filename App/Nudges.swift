@@ -77,7 +77,7 @@ enum Nudges {
             let store = CalendarSwitch.store
             let now = Date.now
             let events = store.events(matching: store.predicateForEvents(withStart: now, end: now.addingTimeInterval(48 * 3600), calendars: nil))
-                .filter { !$0.isAllDay && $0.startDate > now && $0.status != .canceled }
+                .filter { !$0.isAllDay && $0.startDate > now && !CalendarSwitch.isOff($0) }
                 .sorted { $0.startDate < $1.startDate }
             for e in events.prefix(30) {
                 guard let r = CalendarSwitch.rule(for: e, in: rules), let m = Store.mode(r.modeID, ctx) else { continue }
@@ -158,12 +158,21 @@ enum Nudges {
             NotificationCenter.default.post(name: DayWrap.openNotice, object: nil)
             return
         }
+        if kind == "block", action == "keep" {
+            // "Keep going" is a touch: the Still working? question counts from here.
+            Clock.touch()
+            Clock.changed(ctx)
+            reschedule(ctx)
+            return
+        }
         guard let id = (info["mode"] as? String).flatMap(UUID.init(uuidString:)) else { return }
         if kind == "cal", action == "switch" || action == UNNotificationDefaultActionIdentifier {
             let start = Date(timeIntervalSince1970: info["start"] as? Double ?? Date.now.timeIntervalSince1970)
             let end = Date(timeIntervalSince1970: info["end"] as? Double ?? Date.now.timeIntervalSince1970)
+            Clock.settle(ctx)
             CalendarSwitch.apply(modeID: id, key: info["key"] as? String ?? "", start: start, end: end, ctx)
         } else if kind == "block", action == "switch" {
+            Clock.settle(ctx)
             Clock.start(id, ctx)
         }
         reschedule(ctx)

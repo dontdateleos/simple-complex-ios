@@ -53,6 +53,29 @@ enum Clock {
 
     static func touch() { lastActive = .now }
 
+    /// When the clock last started or stopped, by when it was asked to. A late message from the watch that's older is ignored.
+    static var changedAt: Date? {
+        get { let t = d.double(forKey: "clock.changedAt"); return t > 0 ? Date(timeIntervalSince1970: t) : nil }
+        set { d.set(newValue?.timeIntervalSince1970 ?? 0, forKey: "clock.changedAt") }
+    }
+
+    /// The running stretch was started by the app (an auto-switch time, or an event ending), not by you.
+    static var startedByApp: Bool { runningSince != nil && d.double(forKey: "clock.appSince") == d.double(forKey: "runningSince") }
+    static func markStartedByApp() { d.set(d.double(forKey: "runningSince"), forKey: "clock.appSince") }
+
+    /// Set by the app: puts the clock right after a calendar event that ended while nobody was looking.
+    static var settleCalendar: ((ModelContext, Date) -> Void)?
+
+    /// Call before acting on something outside the app's own screen (the widget, Siri, the watch, a place, a Focus,
+    /// a notification), so a clock forgotten hours ago ends where it should. True if that stopped it.
+    @discardableResult
+    static func settle(_ ctx: ModelContext, now: Date = .now) -> Bool {
+        let was = isRunning
+        settleCalendar?(ctx, now)
+        autoStopIfIgnored(ctx, now: now)
+        return was && !isRunning
+    }
+
     /// The moment to ask, or nil when there's nothing to ask (stopped, a rest mode, or turned off).
     static func stillCheckpoint(_ ctx: ModelContext) -> Date? {
         guard askStill, let since = runningSince, Store.mode(activeModeID, ctx)?.isRest != true else { return nil }
@@ -65,8 +88,8 @@ enum Clock {
 
     /// Nobody answered for 15 minutes after asking: stop the clock at the last touch. Returns that moment.
     @discardableResult
-    static func autoStopIfIgnored(_ ctx: ModelContext) -> Date? {
-        guard let cp = stillCheckpoint(ctx), Date.now > cp.addingTimeInterval(15 * 60) else { return nil }
+    static func autoStopIfIgnored(_ ctx: ModelContext, now: Date = .now) -> Date? {
+        guard let cp = stillCheckpoint(ctx), now > cp.addingTimeInterval(15 * 60) else { return nil }
         let at = stopPoint
         pause(ctx, at: at)
         return at
@@ -142,6 +165,7 @@ enum Clock {
 
     private static func begin(_ mode: UUID, at: Date, _ ctx: ModelContext) {
         runningSince = at
+        changedAt = .now
         marks = [Mark(project: remembered(mode, ctx), from: at)]
     }
 
@@ -199,6 +223,7 @@ enum Clock {
         let parts = pieces(until: end)
         runningSince = nil
         marks = []
+        changedAt = .now
         guard end.timeIntervalSince(start) >= 30 else { return }
         let cal = Calendar.current
         for p in parts {
@@ -213,7 +238,14 @@ enum Clock {
         try? ctx.save()
     }
 
-    /// Set by the app to tell the watch; nil in the widget.
+    /// When the last saved stretch ended.
+    static func lastSessionEnd(_ ctx: ModelContext) -> Date? {
+        var desc = FetchDescriptor<Session>(sortBy: [SortDescriptor(\.end, order: .reverse)])
+        desc.fetchLimit = 1
+        return try? ctx.fetch(desc).first?.end
+    }
+
+    /// Set by the app to tell the watch, the open screen and the notifications; nil in the widget.
     static var onChange: (() -> Void)?
 
     /// Tell the widget, Live Activity and watch that something changed.
@@ -314,8 +346,14 @@ enum Clock {
             }
         }
         d.set(fired, forKey: "fired")
-        if let b = best { start(b.0.id, ctx); return b.0 }
-        return nil
+        guard let (mode, minutes) = best else { return nil }
+        // You (or a calendar event) started something after that time: it's done, but leave the clock alone.
+        if let since = runningSince, let due = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now),
+           since >= due { return nil }
+        let already = isRunning && activeModeID == mode.id
+        start(mode.id, ctx)
+        if !already { markStartedByApp() }
+        return mode
     }
 
     /// After editing times, mark the ones already past as done so they don't fire straight away.
@@ -347,6 +385,10 @@ struct ClockAttributes: ActivityAttributes {
         var stopAt: Date? = nil
         /// Which block of the day this is.
         var blockNumber: Int? = nil
+        /// The mode, kept here so a switch from the Lock Screen or watch can change the card in place
+        /// (iOS won't start a new one while the app is in the background).
+        var modeName: String? = nil
+        var colorHex: String? = nil
 
         var blockEnd: Date { start.addingTimeInterval(TimeInterval(blockMinutes * 60)) }
     }
@@ -356,11 +398,16 @@ struct ClockAttributes: ActivityAttributes {
 
 @MainActor
 enum LiveActivity {
+    /// The sync before this one. Each waits its turn, so two in a row can't leave two cards.
+    private static var last: Task<Void, Never>?
+
     static func sync(mode: Mode?, since: Date?, block: Int, number: Int? = nil, next: Mode? = nil, askAt: Date? = nil, stopAt: Date? = nil) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let name = mode?.name, hex = mode?.colorHex
         let nextID = next?.id, nextName = next?.name, nextHex = next?.colorHex
-        Task {
+        let before = last
+        last = Task {
+            await before?.value
             let current = Activity<ClockAttributes>.activities
             guard let since, let name, let hex else {
                 for a in current { await a.end(nil, dismissalPolicy: .immediate) }
@@ -368,12 +415,12 @@ enum LiveActivity {
             }
             let state = ClockAttributes.ContentState(start: since, blockMinutes: block,
                                                      nextID: nextID, nextName: nextName, nextHex: nextHex, stopAt: stopAt,
-                                                     blockNumber: number)
-            if let a = current.first, a.attributes.modeName == name {
+                                                     blockNumber: number, modeName: name, colorHex: hex)
+            if let a = current.first {
                 await a.update(ActivityContent(state: state, staleDate: askAt))
+                for other in current.dropFirst() { await other.end(nil, dismissalPolicy: .immediate) }
                 return
             }
-            for a in current { await a.end(nil, dismissalPolicy: .immediate) }
             _ = try? Activity.request(attributes: ClockAttributes(modeName: name, colorHex: hex),
                                       content: ActivityContent(state: state, staleDate: askAt))
         }

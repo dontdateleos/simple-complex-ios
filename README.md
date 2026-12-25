@@ -2,7 +2,7 @@
 
 A native SwiftUI version of the simple complex prototype: switch between modes (Work, Build, Admin, Off), keep a task list for each, and let the clock show where your time went.
 
-Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful of small fixes on the first build (see the end of this file).
+Needs iOS 26 and Xcode 26.
 
 ## Get it running
 
@@ -21,7 +21,9 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 | **Project time** | Pick a project's chip, then **Count time here**. The timer and block carry on; only the time underneath is split. A mode picks up its last project next time. If you ticked one project's tasks in a stretch with no project, the app asks "Was this …?". Time shows each mode split into its projects. |
 | **Sideways** | Turn the phone and it becomes a desk clock: the time, your top task and the mode dots, with the mode's colour crossing the screen as the block runs. The screen stays on while it runs. |
 | **Rings** | Each dot's ring fills with today's time in that mode, toward its daily target or your block. |
-| **Tasks** | Tap the circle to tick, tap the text to edit, long-press to move or delete. Done tasks stay until midnight, then live on in History. |
+| **Tasks** | Tap the circle to tick, tap the text to edit, long-press to move or delete. Pull one to the right to start the clock on it. Done tasks stay until midnight, then live on in History. |
+| **Habits** | A pill each, on every mode. Tap to log one. Finished ones fold into "2 done". |
+| **Cards** | Wrapping up the day, "Was this …?", Grok's suggestions and the week's recap share one card at a time above the tasks. Swipe for the next. |
 | **Quick capture** | **+** at the top. One task per line. Headings like `Admin:` send the lines below to that mode. With Apple Intelligence, **Sort** puts each task into the right mode and project on the device, and you can tap a row to move it before adding. |
 | **Time & history** | Tap the handle or **Time and history ↑**: today's strip and totals, sessions you can delete, this week, the weekly recap (shareable), and every past day, filterable by mode. |
 | **Modes** | ••• : name, colour, projects with goals, an optional daily target, and auto-switch times. |
@@ -40,17 +42,21 @@ Needs iOS 26 and Xcode 26. Written without being compiled, so expect a handful o
 - `Shared/`: compiled into both the app and the widget. Models (SwiftData), the shared store (app group), the clock (state, sessions, auto-switch, Live Activity), App Intents, colours.
 - `App/`: screens, plus the Focus Filter, Siri phrases and the Apple Intelligence sorter.
 - `Widgets/`: the Home/Lock Screen widget and the Live Activity.
+- `Watch/`, `WatchWidgets/`, `WatchShared/`: the watch app and its complications.
+- `Tests/`: the clock, the calendar, the watch and habits. They run on every push.
+- `cloudkit/schema.py`: works out iCloud's fields from `Models.swift`.
+
+## iCloud backup
+
+Backup works in TestFlight and the App Store only once iCloud's production side knows the app's record types. After adding a field to `Models.swift`:
+
+1. Make a management token in CloudKit Console (your name → Settings → Tokens) and save it as the repository secret `CLOUDKIT_MANAGEMENT_TOKEN`. Once only.
+2. Push a commit with `[icloud]` in its message. The iCloud schema workflow loads what's missing into the development side.
+3. In CloudKit Console, press **Deploy Schema Changes**.
+
+Fields can be added but never removed.
 
 ## Not done yet
 
-- iCloud sync between devices: SwiftData can do it with a CloudKit container. The models already use defaults so they're ready for it.
-- Moving data over from the web prototype.
-- An app icon (the asset slot is empty).
 - A share extension, so you can share straight from Grok. For now, copy and paste into Capture, or use the *Add task* Shortcuts action from the share sheet.
-- Undo, and editing past time.
-
-## If the first build fails
-
-The code hasn't been compiled. The likely spots are newer APIs: FoundationModels in `Sorter.swift`, the Focus Filter in `FocusAndShortcuts.swift`, and Swift concurrency warnings around `@MainActor`. The quickest fix is to open this folder in Claude Code and ask it to run
-`xcodebuild -scheme SimpleComplex -destination 'generic/platform=iOS' build`
-and fix the errors until it builds.
+- Undo.

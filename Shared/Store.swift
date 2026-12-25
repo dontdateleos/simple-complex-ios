@@ -39,6 +39,70 @@ enum Store {
         ctx.insert(Project(modeID: build.id, name: "Print Run", order: 1))
         try? ctx.save()
         Clock.activeModeID = build.id
+        // Remembered, in case your own modes are still on their way from iCloud.
+        defaults.set([work, build, admin, off].map(\.id.uuidString), forKey: "seed.modes")
+        defaults.set(Date.now.timeIntervalSince1970, forKey: "seed.at")
+    }
+
+    /// On a new phone the starting modes are made before iCloud brings yours, which leaves two of each.
+    /// Once yours arrive, move anything done in a starting mode to your own of the same name and take the spare away.
+    @MainActor
+    static func tidySeeds(_ ctx: ModelContext) {
+        let ids = Set((defaults.stringArray(forKey: "seed.modes") ?? []).compactMap(UUID.init(uuidString:)))
+        guard !ids.isEmpty else { return }
+        let seededAt = Date(timeIntervalSince1970: defaults.double(forKey: "seed.at"))
+        // iCloud has had two weeks: whatever's here is yours.
+        if Date.now.timeIntervalSince(seededAt) > 14 * 86400 { defaults.removeObject(forKey: "seed.modes"); return }
+
+        let all = modes(ctx)
+        let seeds = all.filter { ids.contains($0.id) }, yours = all.filter { !ids.contains($0.id) }
+        guard !seeds.isEmpty, !yours.isEmpty else { return }
+        let twins = seeds.compactMap { s in yours.first { $0.name.caseInsensitiveCompare(s.name) == .orderedSame }.map { (s, $0) } }
+        // Anything older than this install can only have come from iCloud. So can two modes with the same names
+        // (one could be you, halfway through typing a new mode's name).
+        let before = seededAt.addingTimeInterval(-86400)
+        let synced = ((try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.createdAt < before }))) ?? 0) > 0
+            || ((try? ctx.fetchCount(FetchDescriptor<Session>(predicate: #Predicate { $0.end < before }))) ?? 0) > 0
+        guard synced || twins.count >= 2 else { return }
+
+        let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
+        let sessions = (try? ctx.fetch(FetchDescriptor<Session>())) ?? []
+        for (seed, twin) in twins {
+            for p in projects(ctx) where p.modeID == seed.id {
+                let match = projects(ctx).first { $0.modeID == twin.id && $0.name.caseInsensitiveCompare(p.name) == .orderedSame }
+                let used = tasks.contains { $0.projectID == p.id } || sessions.contains { $0.projectID == p.id } || Clock.projectID == p.id
+                if match == nil && used { p.modeID = twin.id; continue }
+                if let match {
+                    for t in tasks where t.projectID == p.id { t.projectID = match.id }
+                    for s in sessions where s.projectID == p.id { s.projectID = match.id }
+                }
+                Clock.forget(project: p.id, ctx)
+                ctx.delete(p)
+            }
+            for t in tasks where t.modeID == seed.id { t.modeID = twin.id }
+            for s in sessions where s.modeID == seed.id { s.modeID = twin.id }
+            if Clock.activeModeID == seed.id { Clock.activeModeID = twin.id }
+            ctx.delete(seed)
+        }
+        // A starting mode you renamed or removed long ago has no match. It goes too, if it was never used.
+        if synced {
+            for seed in seeds where !twins.contains(where: { $0.0.id == seed.id }) {
+                guard ["Work", "Build", "Admin", "Off"].contains(seed.name),
+                      !tasks.contains(where: { $0.modeID == seed.id }), !sessions.contains(where: { $0.modeID == seed.id }),
+                      !(Clock.isRunning && Clock.activeModeID == seed.id) else { continue }
+                for p in projects(ctx) where p.modeID == seed.id { ctx.delete(p) }
+                if Clock.activeModeID == seed.id { Clock.activeModeID = yours.first?.id }
+                ctx.delete(seed)
+            }
+        }
+        try? ctx.save()
+        Clock.changed(ctx)
+    }
+
+    /// Modes whose time counts as off, including ones since deleted.
+    @MainActor
+    static func restIDs(_ modes: [Mode]) -> Set<UUID> {
+        Set(modes.filter(\.isRest).map(\.id)).union((defaults.stringArray(forKey: "restDeleted") ?? []).compactMap(UUID.init(uuidString:)))
     }
 
     /// One-time move of modes off the retired colours.
@@ -73,15 +137,24 @@ enum Store {
         return modes(ctx).first { $0.name.caseInsensitiveCompare(name) == .orderedSame || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    /// Delete a mode with its tasks and projects. Past time stays in the history.
+    /// Delete a mode with its tasks and projects. Past time stays in the history, and habits stay, as they belong to every mode.
+    /// The last mode can't go.
     @MainActor
     static func deleteMode(_ m: Mode, _ ctx: ModelContext) {
         let id = m.id
+        guard let other = modes(ctx).first(where: { $0.id != id })?.id else { return }
         if Clock.activeModeID == id {
             Clock.endSession(ctx)
-            Clock.activeModeID = modes(ctx).first { $0.id != id }?.id
+            Clock.activeModeID = other
         }
-        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id })
+        if m.isRest { defaults.set((defaults.stringArray(forKey: "restDeleted") ?? []) + [id.uuidString], forKey: "restDeleted") }
+        for h in (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id && $0.isHabit }))) ?? [] {
+            h.modeID = other
+            h.projectID = nil
+        }
+        // Saved first: the two lines below work on what's stored, not on changes still waiting.
+        try? ctx.save()
+        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id && !$0.isHabit })
         try? ctx.delete(model: Project.self, where: #Predicate { $0.modeID == id })
         ctx.delete(m)
         try? ctx.save()

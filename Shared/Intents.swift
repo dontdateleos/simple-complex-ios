@@ -48,7 +48,9 @@ struct StartModeIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        Clock.start(mode.id, ModelContext(Store.container))
+        let ctx = ModelContext(Store.container)
+        Clock.settle(ctx)
+        Clock.start(mode.id, ctx)
         return .result(dialog: "\(mode.name) started.")
     }
 }
@@ -59,7 +61,9 @@ struct ToggleClockIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        Clock.toggle(ModelContext(Store.container))
+        let ctx = ModelContext(Store.container)
+        // A forgotten clock that just stopped at your last touch is what Pause was for; don't start it again.
+        if !Clock.settle(ctx) { Clock.toggle(ctx) }
         return .result()
     }
 }
@@ -175,7 +179,7 @@ struct LogHabitIntent: AppIntent {
 enum CaptureParser {
     static func clean(_ line: String) -> String {
         var s = line.trimmingCharacters(in: .whitespaces)
-        s = s.replacingOccurrences(of: #"^([-*•–]|\d+[.)]|\[ ?[xX]?\])\s*"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"^([-*•–]|\d+[.)](?!\d)|\[ ?[xX]?\])\s*"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: "**", with: "")
         return s.trimmingCharacters(in: .whitespaces)
     }

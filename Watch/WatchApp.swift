@@ -42,8 +42,16 @@ final class WatchModel: NSObject, WCSessionDelegate {
         }
     }
 
-    func take(_ data: Data?) {
+    /// The last tap here. Kept, so a relaunch doesn't bring back what the phone said before it.
+    private var tapped: Date {
+        get { Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "tapped")) }
+        set { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: "tapped") }
+    }
+
+    /// Take the phone's word for it, unless it's from before the last tap here (an answer to that tap always counts).
+    func take(_ data: Data?, answer: Bool = false) {
         guard let data, let s = try? JSONDecoder().decode(WatchState.self, from: data) else { return }
+        guard answer || s.sent > tapped else { return }
         state = s
         WatchState.saved = s
         WidgetCenter.shared.reloadAllTimelines()
@@ -53,17 +61,27 @@ final class WatchModel: NSObject, WCSessionDelegate {
     func send(_ cmd: String, id: UUID? = nil) {
         var guess = state
         if cmd == "start", let id { guess.active = id; if guess.since == nil || state.active != id { guess.since = .now } }
-        if cmd == "toggle" { guess.since = state.since == nil ? .now : nil }
+        if cmd == "pause" { guess.since = nil }
+        // Bank the running time in the guess, so the ring doesn't jump back.
+        guess.modes = state.modes.map { m in
+            var m = m
+            m.progress = state.progress(m)
+            if let goal = m.goal, m.seconds != nil { m.seconds = m.progress * goal }
+            return m
+        }
+        guess.ribbon = state.stretches()
+        guess.sent = .now
+        tapped = .now
         state = guess
         WatchState.saved = guess
         WidgetCenter.shared.reloadAllTimelines()
 
-        let msg: [String: Any] = ["cmd": cmd, "id": id?.uuidString ?? ""]
+        let msg: [String: Any] = ["cmd": cmd, "id": id?.uuidString ?? "", "at": Date.now.timeIntervalSince1970]
         let session = WCSession.default
         if session.isReachable {
             session.sendMessage(msg, replyHandler: { reply in
                 let data = reply["state"] as? Data
-                Task { @MainActor in WatchModel.shared.take(data) }
+                Task { @MainActor in WatchModel.shared.take(data, answer: true) }
             }, errorHandler: { _ in session.transferUserInfo(msg) })
         } else {
             session.transferUserInfo(msg)
@@ -114,10 +132,13 @@ struct WatchHome: View {
                         Text("Open simple complex on your iPhone once to bring your modes here.")
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
                     } else {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                            ForEach(s.modes) { m in dot(m, active: m.id == s.current?.id) }
+                        // Every minute, so the rings keep filling while the clock runs.
+                        TimelineView(.everyMinute) { tl in
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                                ForEach(s.modes) { m in dot(m, progress: s.progress(m, at: tl.date), active: m.id == s.current?.id) }
+                            }
                         }
-                        Button { model.send("toggle") } label: {
+                        Button { model.send(s.since == nil ? "start" : "pause", id: s.current?.id) } label: {
                             Label(s.since == nil ? "Start" : "Pause", systemImage: s.since == nil ? "play.fill" : "pause.fill")
                                 .frame(maxWidth: .infinity)
                         }
@@ -130,13 +151,13 @@ struct WatchHome: View {
         }
     }
 
-    private func dot(_ m: WatchState.Mode, active: Bool) -> some View {
+    private func dot(_ m: WatchState.Mode, progress: Double, active: Bool) -> some View {
         let ring = Color(watchRing: m.hex)
         return Button { model.send("start", id: m.id) } label: {
             VStack(spacing: 2) {
                 ZStack {
                     RoughCircle(seed: m.id.seed, line: 0).rotation(.degrees(-90)).stroke(ring.opacity(0.3), lineWidth: 4)
-                    RoughCircle(seed: m.id.seed, line: 0).trim(from: 0, to: m.progress)
+                    RoughCircle(seed: m.id.seed, line: 0).trim(from: 0, to: progress)
                         .stroke(ring, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     RoughCircle().fill(active ? Color.white : Color(watchHex: m.hex)).padding(7)

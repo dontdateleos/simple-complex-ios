@@ -91,7 +91,7 @@ struct WeekDots: View {
     private func routineDot(_ r: TaskItem, _ d: Date) -> some View {
         if r.wasDone(on: d) {
             RoughCircle().fill(Self.cream).frame(width: 12, height: 12)
-        } else if r.isDue(on: d) && d >= Calendar.current.startOfDay(for: r.createdAt) {
+        } else if r.isDue(on: d) && d >= r.routineStart {
             RoughCircle().stroke(Self.cream.opacity(0.45), lineWidth: 1.5).frame(width: 12, height: 12)
         } else {
             RoughCircle().fill(Self.cream).opacity(0.18).frame(width: 3, height: 3)

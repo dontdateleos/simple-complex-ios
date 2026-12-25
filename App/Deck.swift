@@ -47,7 +47,7 @@ struct Deck: View {
     private var cards: [Card] {
         var out: [Card] = []
         if DayWrap.enabled && DayWrap.isEvening() {
-            let tomorrow = TaskItem.dayKey(Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now)
+            let tomorrow = DayWrap.tomorrowKey()
             let n = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay != tomorrow }.count
             if n > 0 { out.append(.wrap(n)) }
         }

@@ -126,30 +126,36 @@ private struct StillAsk: View {
     }
 }
 
+private extension ActivityViewContext<ClockAttributes> {
+    /// The mode now. The attributes hold the one the card began with.
+    var mode: String { state.modeName ?? attributes.modeName }
+    var hex: String { state.colorHex ?? attributes.colorHex }
+}
+
 struct ClockLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ClockAttributes.self) { context in
-            let on = Palette.on(context.attributes.colorHex)
+            let on = Palette.on(context.hex)
             Group {
             if context.isStale {
-                StillAsk(name: context.attributes.modeName, state: context.state, on: on, accent: Color(hex: context.attributes.colorHex))
+                StillAsk(name: context.mode, state: context.state, on: on, accent: Color(hex: context.hex))
                     .padding(18)
             } else {
-                ClockCard(name: context.attributes.modeName, state: context.state, on: on)
+                ClockCard(name: context.mode, state: context.state, on: on)
             }
             }
             .foregroundStyle(on)
-            .activityBackgroundTint(Color(hex: context.attributes.colorHex))
+            .activityBackgroundTint(Color(hex: context.hex))
             .activitySystemActionForegroundColor(on)
         } dynamicIsland: { context in
-            let tint = Color(hex: context.attributes.colorHex)
+            let tint = Color(hex: context.hex)
             // On the black island a dark mode colour would vanish, so the ring uses a lighter tint.
-            let ring = Color(watchRing: context.attributes.colorHex)
+            let ring = Color(watchRing: context.hex)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
                         BlockRing(state: context.state, color: ring).frame(width: 22, height: 22)
-                        Text(context.attributes.modeName).font(.headline)
+                        Text(context.mode).font(.headline)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -158,7 +164,7 @@ struct ClockLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if context.isStale {
-                        StillAsk(name: context.attributes.modeName, state: context.state, on: .white, accent: Palette.isLight(context.attributes.colorHex) ? Color(hex: "#1D1C1A") : tint)
+                        StillAsk(name: context.mode, state: context.state, on: .white, accent: Palette.isLight(context.hex) ? Color(hex: "#1D1C1A") : tint)
                     } else {
                     HStack(spacing: 8) {
                         PauseButton(state: context.state, on: .white)

@@ -56,6 +56,11 @@ enum CalendarSwitch {
         return rules.first { $0.kind == .calendar && $0.value == e.calendar?.calendarIdentifier }
     }
 
+    /// Cancelled, or you said no to it.
+    static func isOff(_ e: EKEvent) -> Bool {
+        e.status == .canceled || e.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } == true
+    }
+
     // MARK: Remembering what already ran
 
     static func key(_ e: EKEvent) -> String {
@@ -75,9 +80,15 @@ enum CalendarSwitch {
         var end: Date
     }
 
-    private static var pending: Return? {
-        get { d.data(forKey: "cal.return").flatMap { try? JSONDecoder().decode(Return.self, from: $0) } }
-        set { d.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "cal.return") }
+    /// One per event the clock is inside, the latest last: a call in the middle of a longer event goes back to it.
+    private static var pending: [Return] {
+        get {
+            guard let data = d.data(forKey: "cal.return") else { return [] }
+            if let list = try? JSONDecoder().decode([Return].self, from: data) { return list }
+            // Older versions kept only one.
+            return (try? JSONDecoder().decode(Return.self, from: data)).map { [$0] } ?? []
+        }
+        set { d.set(newValue.isEmpty ? nil : (try? JSONEncoder().encode(newValue)), forKey: "cal.return") }
     }
 
     // MARK: The check
@@ -86,29 +97,14 @@ enum CalendarSwitch {
     static func check(_ ctx: ModelContext) -> String? {
         guard enabled, authorized else { return nil }
         let now = Date.now
-        var message: String?
+        let message = settle(ctx, now: now)
 
-        // 1. An event that switched us has ended: go back.
-        if let r = pending, now >= r.end {
-            pending = nil
-            if Clock.activeModeID == r.eventMode && Clock.isRunning {
-                if r.wasRunning, let prev = r.previous {
-                    Clock.start(prev, ctx, from: r.end)
-                    message = "Event over: back to \(Store.mode(prev, ctx)?.name ?? "your mode")"
-                } else {
-                    Clock.pause(ctx, at: r.end)
-                    if let prev = r.previous { Clock.activeModeID = prev; Clock.changed(ctx) }
-                    message = "Event over: clock stopped"
-                }
-            }
-        }
-
-        // 2. An event that's on now and hasn't run yet.
+        // An event that's on now and hasn't run yet.
         let list = Self.rules
         guard !list.isEmpty else { return message }
         let start = now.addingTimeInterval(-12 * 3600)
         let events = store.events(matching: store.predicateForEvents(withStart: start, end: now.addingTimeInterval(60), calendars: nil))
-            .filter { !$0.isAllDay && $0.startDate <= now && $0.endDate > now && $0.status != .canceled }
+            .filter { !$0.isAllDay && $0.startDate <= now && $0.endDate > now && !isOff($0) }
             .sorted { $0.startDate > $1.startDate }
         let done = Set(fired)
         guard let e = events.first(where: { rule(for: $0, in: list) != nil && !done.contains(key($0)) }),
@@ -117,28 +113,71 @@ enum CalendarSwitch {
         return "\(e.title ?? "Event"): switched to \(mode.name)"
     }
 
+    /// Any event that switched us and has ended: go back to what was on before it. Returns a message if it did.
+    /// Only when the running stretch is the event's own; one you started after it ended is yours.
+    @discardableResult
+    static func settle(_ ctx: ModelContext, now: Date = .now) -> String? {
+        var message: String?
+        while var r = pending.last, now >= r.end {
+            pending.removeLast()
+            guard Clock.activeModeID == r.eventMode, let since = Clock.runningSince, since < r.end else {
+                pending = []
+                break
+            }
+            // An event underneath that ended in the meantime: go back to what was on before that one.
+            while let under = pending.last, under.end <= r.end {
+                pending.removeLast()
+                guard under.eventMode == r.previous else { pending = []; break }
+                r.previous = under.previous
+                r.wasRunning = under.wasRunning
+            }
+            if r.wasRunning, let prev = r.previous, Store.mode(prev, ctx) != nil {
+                if prev != r.eventMode {
+                    Clock.start(prev, ctx, from: r.end)
+                    Clock.markStartedByApp()
+                }
+                message = "Event over: back to \(Store.mode(prev, ctx)?.name ?? "your mode")"
+            } else {
+                Clock.pause(ctx, at: r.end)
+                if let prev = r.previous, Store.mode(prev, ctx) != nil { Clock.activeModeID = prev; Clock.changed(ctx) }
+                message = "Event over: clock stopped"
+            }
+        }
+        return message
+    }
+
     /// Switch for an event (from the check, or a notification's button). Runs once per event.
     @discardableResult
-    static func apply(modeID: UUID, key k: String, start: Date, end: Date, _ ctx: ModelContext) -> Bool {
-        guard !fired.contains(k), Date.now < end, Store.mode(modeID, ctx) != nil else { return false }
+    static func apply(modeID: UUID, key k: String, start: Date, end: Date, _ ctx: ModelContext, now: Date = .now) -> Bool {
+        settle(ctx, now: now)
+        guard !fired.contains(k), now < end, Store.mode(modeID, ctx) != nil else { return false }
         fired = fired + [k]
-        // You started something yourself after the event began: leave it alone.
-        if let since = Clock.runningSince, since > start { return false }
-        if Clock.isRunning && Clock.activeModeID == modeID { return false }
+        // Already in its mode for another event: stay until the later one ends.
+        if Clock.isRunning && Clock.activeModeID == modeID {
+            var list = pending
+            if var top = list.last, top.eventMode == modeID, start <= top.end {
+                top.end = max(top.end, end)
+                list[list.count - 1] = top
+                pending = list
+            }
+            return false
+        }
+        var start = start
+        if let since = Clock.runningSince, since > start {
+            // You started something yourself after the event began: leave it alone. If the app did, the event takes over from there.
+            guard Clock.startedByApp else { return false }
+            start = since
+        }
+        // You moved the clock during an earlier event, so there's nothing to go back to for it.
+        if let top = pending.last, !Clock.isRunning || Clock.activeModeID != top.eventMode { pending = [] }
 
         let previous = Clock.activeModeID
         let wasRunning = Clock.isRunning
         // Don't write over time already logged since the event began.
-        let lastEnd = lastSessionEnd(ctx) ?? .distantPast
+        let lastEnd = Clock.lastSessionEnd(ctx) ?? .distantPast
         Clock.start(modeID, ctx, from: max(start, wasRunning ? start : lastEnd))
-        pending = Return(eventMode: modeID, previous: previous, wasRunning: wasRunning, end: end)
+        pending.append(Return(eventMode: modeID, previous: previous, wasRunning: wasRunning, end: end))
         return true
-    }
-
-    private static func lastSessionEnd(_ ctx: ModelContext) -> Date? {
-        var desc = FetchDescriptor<Session>(sortBy: [SortDescriptor(\.end, order: .reverse)])
-        desc.fetchLimit = 1
-        return try? ctx.fetch(desc).first?.end
     }
 }
 

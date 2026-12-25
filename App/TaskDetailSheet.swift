@@ -42,7 +42,11 @@ struct TaskDetailSheet: View {
                 chips
 
                 if customDays || (task.repeats && !preset(task.repeatSet)) {
-                    dayPicker(selection: Binding(get: { task.repeatSet }, set: { task.repeatSet = $0; save() }))
+                    dayPicker(selection: Binding(get: { task.repeatSet }, set: {
+                        // The last day stays on; "Once" in the menu is the way to stop repeating.
+                        guard !$0.isEmpty else { return }
+                        task.setRepeat($0); save()
+                    }))
                 }
 
                 if task.counted { counter }
@@ -96,11 +100,11 @@ struct TaskDetailSheet: View {
     private var chips: some View {
         HStack(spacing: 8) {
             Menu {
-                Button("Once") { task.repeatSet = []; task.isHabit = false; task.target = 0; customDays = false; save() }
-                Button("Every day") { task.repeatSet = Set(1...7); customDays = false; save() }
-                Button("Weekdays") { task.repeatSet = [2, 3, 4, 5, 6]; customDays = false; save() }
-                Button("Weekends") { task.repeatSet = [1, 7]; customDays = false; save() }
-                Button("Choose days…") { customDays = true; if !task.repeats { task.repeatSet = [Weekday.of(.now)]; save() } }
+                Button("Once") { task.setRepeat([]); task.isHabit = false; task.target = 0; customDays = false; save() }
+                Button("Every day") { task.setRepeat(Set(1...7)); customDays = false; save() }
+                Button("Weekdays") { task.setRepeat([2, 3, 4, 5, 6]); customDays = false; save() }
+                Button("Weekends") { task.setRepeat([1, 7]); customDays = false; save() }
+                Button("Choose days…") { customDays = true; if !task.repeats { task.setRepeat([Weekday.of(.now)]); save() } }
             } label: {
                 chip(task.repeats ? Weekday.label(task.repeatSet) : "Once", systemImage: "arrow.clockwise")
             }
@@ -129,9 +133,9 @@ struct TaskDetailSheet: View {
             }
             if task.repeats {
                 Menu {
-                    Button("Once a day") { task.target = 0; save() }
+                    Button("Once a day") { task.setTarget(0); save() }
                     ForEach([2, 3, 4, 5, 6, 8, 10, 12], id: \.self) { n in
-                        Button("\(n) a day") { task.target = n; save() }
+                        Button("\(n) a day") { task.setTarget(n); save() }
                     }
                 } label: {
                     Text(task.counted ? "\(task.target) a day" : "Once a day").modifier(ChipStyle())
@@ -144,7 +148,7 @@ struct TaskDetailSheet: View {
     private func makeHabit(_ on: Bool) {
         task.isHabit = on
         // A habit comes back: default to every day.
-        if on && !task.repeats { task.repeatSet = Set(1...7) }
+        if on && !task.repeats { task.setRepeat(Set(1...7)) }
         save()
     }
 
@@ -214,7 +218,7 @@ struct TaskDetailSheet: View {
 
     @ViewBuilder
     private func dayDot(_ d: Date, today: Date) -> some View {
-        let started = d >= Calendar.current.startOfDay(for: task.createdAt)
+        let started = d >= task.routineStart
         if d > today || !started || !task.isDue(on: d) {
             RoughCircle().fill(Color.line).frame(width: 5, height: 5).frame(height: 22)
         } else if task.wasDone(on: d) {
