@@ -105,14 +105,17 @@ struct TimeSheet: View {
             }
             .font(.footnote).foregroundStyle(Color.mute).padding(.top, 6)
 
-            // Forgot the clock? Each untracked stretch gets a row to fill it.
-            ForEach(gaps) { g in
+            // Forgot the clock? One row for every untracked stretch: Fill opens the first, and once it's
+            // filled the row moves on to the next. A single gap still says when it was.
+            if let g = gaps.first {
                 Button { editing = .gap(g) } label: {
                     HStack(spacing: 10) {
                         Stripes().frame(width: 22, height: 14).clipShape(RoundedRectangle(cornerRadius: 4))
-                        Text("Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))")
+                        Text(gaps.count == 1
+                             ? "Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))"
+                             : "\(gaps.count) gaps not tracked")
                             .foregroundStyle(Color.ink)
-                        Text("· \(fmt(g.duration))").foregroundStyle(Color.mute)
+                        Text("· \(fmt(gaps.reduce(0) { $0 + $1.duration }))").foregroundStyle(Color.mute)
                         Spacer()
                         Text("Fill").fontWeight(.semibold).foregroundStyle(Color.ink)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
@@ -123,6 +126,7 @@ struct TimeSheet: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
+                .accessibilityHint(gaps.count > 1 ? "Fills the first, starting \(g.start.formatted(date: .omitted, time: .shortened))" : "")
             }
 
             VStack(spacing: 14) {

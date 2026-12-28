@@ -53,7 +53,8 @@ struct Deck: View {
         }
         if let a = ProjectAsk.find(in: sessions, done: done, projects: projects, skipping: left) { out.append(.ask(a)) }
         // The Sunday review goes ahead of Grok's other cards.
-        out += (link.suggestions.filter { $0.type == "week_review" } + link.suggestions.filter { $0.type != "week_review" }).map(Card.grok)
+        let mine = link.suggestions.filter(belongsHere)
+        out += (mine.filter { $0.type == "week_review" } + mine.filter { $0.type != "week_review" }).map(Card.grok)
         // Sundays and Mondays, once there's a week to look back on.
         if [1, 2].contains(Calendar.current.component(.weekday, from: .now)) {
             let r = Recap.make(ctx, modes: modes)
@@ -63,6 +64,17 @@ struct Deck: View {
             }
         }
         return out
+    }
+
+    /// A suggestion about one mode shows on that mode only: a task's own mode first, else the mode it names.
+    /// One that names no mode we have (the week, a new mode) shows on all of them.
+    private func belongsHere(_ s: Suggestion) -> Bool {
+        guard let mode else { return true }
+        if let id = s.payload.task_id.flatMap(UUID.init(uuidString:)), let t = open.first(where: { $0.id == id }) {
+            return t.modeID == mode
+        }
+        if let m = Store.mode(byName: s.payload.mode, ctx) { return m.id == mode }
+        return true
     }
 
     var body: some View {
@@ -114,22 +126,7 @@ struct Deck: View {
             let card = cards[index]
             let behind = min(cards.count - 1, 2)
             let grok = if case .grok = card { true } else { false }
-            VStack(alignment: .leading, spacing: 2) {
-                if cards.count > 1 {
-                    Button { turn(1) } label: {
-                        HStack(spacing: 5) {
-                            Text("\(index + 1) of \(cards.count)").monospacedDigit()
-                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
-                        }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.mute)
-                        .padding(.horizontal, 6)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Card \(index + 1) of \(cards.count). Show the next")
-                }
+            VStack(spacing: 0) {
                 content(card)
                     .id(card.id)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)), removal: .opacity))
@@ -162,10 +159,25 @@ struct Deck: View {
                             else { withAnimation(.snappy) { drag = 0 } }
                         } : nil)
                     .accessibilityAction(named: "Next card") { turn(1) }
+                if cards.count > 1 {
+                    // One dot per card, under the edges of the ones behind. Tap for the next.
+                    Button { turn(1) } label: {
+                        HStack(spacing: 5) {
+                            ForEach(cards.indices, id: \.self) { i in
+                                Circle().fill(Color.ink.opacity(i == index ? 0.55 : 0.16)).frame(width: 5, height: 5)
+                            }
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, CGFloat(behind) * 6 + 2)
+                    .accessibilityLabel("Card \(index + 1) of \(cards.count). Show the next")
+                }
             }
-            // Room above for the head, when there's no count to give it.
-            .padding(.top, cards.count > 1 ? 4 : grok ? 34 : 4)
-            .padding(.bottom, CGFloat(behind) * 6 + 12)
+            // Room above for Grok's head.
+            .padding(.top, grok ? 34 : 4)
+            .padding(.bottom, cards.count > 1 ? 4 : CGFloat(behind) * 6 + 12)
             .sensoryFeedback(.selection, trigger: front)
             .animation(.easeOut(duration: 0.2), value: cards.map(\.id))
         }

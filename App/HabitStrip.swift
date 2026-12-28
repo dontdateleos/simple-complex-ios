@@ -51,13 +51,19 @@ struct HabitStrip: View {
                     // Outside the row, so it never scrolls or fades away.
                     if done > 0 {
                         Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                            Text(expanded ? "Fold" : "\(done) done")
+                            // Its own outlined pill, so it can't be read as part of the habit before it.
+                            HStack(spacing: 5) {
+                                if !expanded { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
+                                Text(expanded ? "Fold" : "\(done) done")
+                            }
                                 .font(.subheadline)
                                 .fixedSize()
                                 .foregroundStyle(Color.mute)
-                                .padding(.leading, 10)
+                                .padding(.horizontal, 12)
                                 .frame(height: 36)
-                                .contentShape(Rectangle())
+                                .overlay(Capsule().stroke(Color.line))
+                                .contentShape(Capsule())
+                                .padding(.leading, 8)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint(expanded ? "Hides finished habits" : "Shows finished habits")

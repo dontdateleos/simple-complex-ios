@@ -214,15 +214,20 @@ struct FocusView: View {
                     timerRow(running: running, elapsed: elapsed, block: block, today: todayHere, rest: rest, on: on)
                         .padding(.top, 10)
 
-                    // Rest has no target to hit, so no bar.
-                    if !rest {
-                        // While running, the block's ticks are in the pill; stopped, the bar shows today's goal.
-                        if !running {
-                            progressBar(value: todayHere / goal, done: hit, on: on, behind: flood(shownHex ?? hex, tl.date))
-                                .padding(.top, 12)
-                        }
+                    // Running, the line says which block and what's left; the block's ticks are in the pill.
+                    // Stopped, the bar alone shows today's goal: the time is just above it.
+                    if running && !rest {
                         progressLabel(running: running, elapsed: elapsed, block: block, today: todayHere, goal: goal)
-                            .padding(.top, running ? 10 : 6)
+                            .padding(.top, 10)
+                    } else {
+                        progressBar(value: goal > 0 ? todayHere / goal : 0, done: hit, on: on, behind: flood(shownHex ?? hex, tl.date))
+                            .padding(.top, 12)
+                            // Rest has no target, so no bar; it keeps its space so the name doesn't jump when you swipe to it.
+                            .opacity(rest ? 0 : 1)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Today's goal")
+                            .accessibilityValue("\(todayHere < 60 ? "0m" : fmt(todayHere)) of \(fmt(goal))" + (hit ? ", done" : ""))
+                            .accessibilityHidden(rest)
                     }
 
                     dots(totals: totals, on: on)
@@ -509,8 +514,9 @@ struct FocusView: View {
 
             HabitStrip()
 
-            HStack(spacing: 8) {
-                if !modeProjects.isEmpty {
+            // Project chips and the done count share a row. A mode with no projects has no row: the tasks start straight away.
+            if !modeProjects.isEmpty {
+                HStack(spacing: 8) {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {
                             chip("All", selected: projectFilter == nil) { projectFilter = nil }
@@ -518,14 +524,12 @@ struct FocusView: View {
                         }
                     }
                     .scrollIndicators(.hidden)
-                } else {
-                    Spacer()
+                    if open + cleared > 0 {
+                        Text("\(cleared) of \(open + cleared)").font(.subheadline).foregroundStyle(Color.mute).fixedSize()
+                    }
                 }
-                if open + cleared > 0 {
-                    Text("\(cleared) of \(open + cleared)").font(.subheadline).foregroundStyle(Color.mute).fixedSize()
-                }
+                .padding(.top, 4)
             }
-            .padding(.top, 4)
 
             if let picked { ProjectHeader(project: picked).id(picked.id) }
 
@@ -594,14 +598,14 @@ struct FocusView: View {
         .padding(.top, -28)
     }
 
-    /// "Website · 7h 10m this week        1 of 3", or its goal until it has time. Tapping it filters to the project.
+    /// "Website · 7h 10m this week", or its goal until it has time. Tapping it filters to the project.
+    /// The done count is only in the row above, not repeated here.
     private func projectHeading(_ p: Project, done: Int, of total: Int) -> some View {
         Button { projectFilter = p.id } label: {
             HStack(alignment: .firstTextBaseline) {
                 Text(p.name).fontWeight(.bold).lineLimit(1)
                 ProjectWeek(id: p.id, fallback: p.goal).foregroundStyle(Color.mute).monospacedDigit().lineLimit(1)
                 Spacer()
-                Text("\(done) of \(total)").foregroundStyle(Color.mute).monospacedDigit()
             }
             .font(.footnote)
             .padding(.top, 20)
