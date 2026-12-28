@@ -149,6 +149,8 @@ struct WrapSheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(DayWrap.day().formatted(.dateTime.weekday(.wide).day().month(.wide)))
                             .font(.subheadline).foregroundStyle(Color.mute)
+                            // The row clips at its edge; a hair of room keeps the first letter whole.
+                            .padding(.leading, 2)
                         HStack(alignment: .top, spacing: 12) {
                             stat(day.on < 60 ? "0m" : fmt(day.on), "on")
                             stat("\(day.done)", day.done == 1 ? "task done" : "tasks done")
