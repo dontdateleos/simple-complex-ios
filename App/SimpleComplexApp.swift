@@ -70,6 +70,10 @@ final class AppModel {
         toast = t
         let voice = UIAccessibility.isVoiceOverRunning
         if undo != nil && voice { UIAccessibility.post(notification: .announcement, argument: "\(message). Undo is at the bottom of the screen.") }
+        #if DEBUG
+        // Held for its picture.
+        if Shots.screen == "undo" { return }
+        #endif
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(undo == nil ? 2.6 : voice ? 20 : 6))
             if toast?.id == t.id { toast = nil }

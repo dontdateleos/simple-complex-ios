@@ -105,7 +105,9 @@ struct TimeSheet: View {
             HStack {
                 Text("12am"); Spacer(); Text("6am"); Spacer(); Text("12pm"); Spacer(); Text("6pm"); Spacer(); Text("12am")
             }
-            .font(.footnote).foregroundStyle(Color.mute).padding(.top, 6)
+            .font(.footnote).foregroundStyle(Color.mute).lineLimit(1).padding(.top, 6)
+            // Five labels across the strip: past this they'd break in two.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
 
             // Forgot the clock? One row for every untracked stretch: Fill opens the first, and once it's
             // filled the row moves on to the next. A single gap still says when it was.
@@ -321,7 +323,7 @@ struct TimeSheet: View {
             Text(rows.isEmpty ? "Your days land here once you run the clock or clear tasks." : "Last 30 days" + (filter.map { " in \(name($0))" } ?? "") + ".")
                 .foregroundStyle(Color.mute).padding(.top, 4)
 
-            HStack(spacing: 10) {
+            Beside {
                 stat(fmt(tracked), "tracked")
                 stat(active > 0 ? fmt(tracked / Double(active)) : "0m", "per active day")
                 stat("\(cleared)", "tasks cleared")
@@ -471,22 +473,41 @@ struct FlowRow<Item, Content: View>: View {
     }
 }
 
+/// Side by side, or one under the other at the accessibility text sizes, where side by side breaks words.
+struct Beside<Content: View>: View {
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat = 10
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
+                                              : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout(content)
+    }
+}
+
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let w = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
         for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
+            let sz = size(s, w)
             if x + sz.width > w, x > 0 { x = 0; y += row + 6; row = 0 }
             x += sz.width + spacing; row = max(row, sz.height)
         }
         return CGSize(width: w == .infinity ? x : w, height: y + row)
     }
+    /// Its natural size, or wrapped inside the row when it's wider than that.
+    private func size(_ s: LayoutSubview, _ w: CGFloat) -> CGSize {
+        let sz = s.sizeThatFits(.unspecified)
+        return sz.width > w ? s.sizeThatFits(ProposedViewSize(width: w, height: nil)) : sz
+    }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
         for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
+            let sz = size(s, bounds.width)
             if x + sz.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += row + 6; row = 0 }
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
             x += sz.width + spacing; row = max(row, sz.height)

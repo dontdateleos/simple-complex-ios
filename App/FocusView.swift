@@ -29,6 +29,7 @@ struct FocusView: View {
     @FocusState private var addFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.dynamicTypeSize) private var type
     /// The phone is on its side: the screen is just the clock.
     private var sideways: Bool { height == .compact }
 
@@ -526,7 +527,8 @@ struct FocusView: View {
                         }
                     }
                     .scrollIndicators(.hidden)
-                    if open + cleared > 0 {
+                    // The project chips need the whole row at the largest text.
+                    if open + cleared > 0 && !type.isAccessibilitySize {
                         Text("\(cleared) of \(open + cleared)").font(.subheadline).foregroundStyle(Color.mute).fixedSize()
                     }
                 }
@@ -913,7 +915,7 @@ struct TaskRow: View {
 
     private var row: some View {
         HStack(spacing: 14) {
-            TaskCircle(task: task, tint: tint, onTint: onTint, size: circle) { before in
+            TaskCircle(task: task, tint: tint, onTint: onTint, size: min(circle, 44)) { before in
                 app.show("Done") { [ctx] in before.putBack(ctx) }
             }
 
@@ -953,7 +955,7 @@ struct TaskRow: View {
         .onAppear {
             if Shots.screen == "detail" && task.title == "Evening skincare" { open() }
             if Shots.pull && task.title == "Pick three photos for the header" { pull = 84 }
-            if Shots.screen == "swipe" && task.title == "Pick three photos for the header" { app.openRow = task.id }
+            if Shots.screen == "swipe" && task.title == "Send the invoice" { app.openRow = task.id }
             if Shots.screen == "undo" && task.title == "Pick three photos for the header" { delete() }
         }
         #endif

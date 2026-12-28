@@ -171,6 +171,7 @@ struct SuggestionCard: View {
     @State private var link = GrokLink.shared
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var type
     @State private var expanded = false
 
     var body: some View {
@@ -187,7 +188,7 @@ struct SuggestionCard: View {
 
     /// Folded: one line with the yes button. Tap the words to see the detail and the reason.
     private func line(_ s: Suggestion) -> some View {
-        HStack(spacing: 10) {
+        Beside {
             Button { withAnimation(.snappy) { expanded = true } } label: {
                 HStack(spacing: 8) {
                     if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex {
@@ -195,7 +196,8 @@ struct SuggestionCard: View {
                     }
                     Text(link.describe(s, ctx)).foregroundStyle(Color.ink)
                         .font(.subheadline)
-                        .lineLimit(1)
+                        .lineLimit(type.isAccessibilitySize ? 4 : 1)
+                        .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -214,7 +216,7 @@ struct SuggestionCard: View {
                 .buttonStyle(.plain)
         }
         .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
-        .background(Color.card, in: Capsule())
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 23))
     }
 
     private func card(_ s: Suggestion) -> some View {

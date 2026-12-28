@@ -78,13 +78,14 @@ struct CaptureSheet: View {
 
                     if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.mute) }
 
-                    HStack(spacing: 10) {
+                    Beside {
                         if Sorter.isAvailable && preview == nil && parsed().count > 1 {
                             Button { Task { await sort() } } label: {
                                 Text(sorting ? "Sorting…" : "Sort with Apple Intelligence")
                                     .frame(maxWidth: .infinity, minHeight: 48)
                             }
                             .buttonStyle(.bordered)
+                            .tint(Color.ink)
                             .disabled(sorting)
                         }
                         Button(action: add) {

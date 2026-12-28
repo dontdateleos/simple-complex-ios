@@ -150,7 +150,7 @@ struct WrapSheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(DayWrap.day().formatted(.dateTime.weekday(.wide).day().month(.wide)))
                             .font(.subheadline).foregroundStyle(Color.mute)
-                        HStack(alignment: .top, spacing: 12) {
+                        Beside(alignment: .top, spacing: 12) {
                             stat(day.on < 60 ? "0m" : fmt(day.on), "on")
                             stat("\(day.done)", day.done == 1 ? "task done" : "tasks done")
                             if day.habits > 0 { stat("\(day.habitsDone) of \(day.habits)", "habits") }
@@ -166,7 +166,7 @@ struct WrapSheet: View {
 
                 if !stale.isEmpty {
                     Section {
-                        HStack(spacing: 12) {
+                        Beside(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("\(stale.count) task\(stale.count == 1 ? "" : "s") open over a week").font(.headline).foregroundStyle(Color.ink)
                                 Text(staleNames(stale)).font(.footnote).foregroundStyle(Color.mute).lineLimit(2)

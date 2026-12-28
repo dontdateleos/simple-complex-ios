@@ -81,6 +81,8 @@ struct HabitStrip: View {
             #endif
         }
         }
+        // Past this one pill fills the row. Opened, a habit has the full size.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         // Out here, so changing the last habit's days doesn't close the sheet you're doing it in.
         .sheet(item: $open) { TaskDetailSheet(task: $0) }
     }

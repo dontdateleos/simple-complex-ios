@@ -24,7 +24,7 @@ struct TaskDetailSheet: View {
                     Spacer()
                     Button("Done") { save(); dismiss() }
                         .font(.body)
-                        .padding(.horizontal, 16).frame(height: 40)
+                        .padding(.horizontal, 16).frame(minHeight: 40)
                         .background(Color.card, in: Capsule())
                         .buttonStyle(.plain)
                 }
@@ -35,7 +35,7 @@ struct TaskDetailSheet: View {
                         TaskCircle(task: task, tint: tint, onTint: Palette.on(mode?.colorHex ?? "#2626D1"), size: 30)
                     }
                     TextField("Task", text: $task.title, axis: .vertical)
-                        .font(.system(size: 28, weight: .heavy))
+                        .font(.title.weight(.heavy))
                         .tracking(-0.8)
                 }
 
@@ -98,7 +98,7 @@ struct TaskDetailSheet: View {
     // MARK: Chips: repeat and mode
 
     private var chips: some View {
-        HStack(spacing: 8) {
+        FlowLayout(spacing: 8) {
             Menu {
                 Button("Once") { task.setRepeat([]); task.isHabit = false; task.target = 0; customDays = false; save() }
                 Button("Every day") { task.setRepeat(Set(1...7)); customDays = false; save() }
@@ -202,7 +202,7 @@ struct TaskDetailSheet: View {
         let first = cal.date(byAdding: .day, value: -(21 + back), to: today)!
         let days = (0..<28).compactMap { cal.date(byAdding: .day, value: $0, to: first) }
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+            Beside {
                 statCard(streak == 1 ? "1 day" : "\(streak) days", "in a row")
                 statCard("\(r.0) of \(r.1)", "days, last 4 weeks")
             }

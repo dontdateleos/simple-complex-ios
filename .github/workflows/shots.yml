@@ -133,6 +133,7 @@ jobs:
           shot n-xl-detail  -shots detail -shotMode Off
           shot n-xl-wrap    -shots wrap -shotMode Build -shotEvening 1
           shot n-xl-export  -shots export -shotMode Build
+          shot n-xl-habit   -shots habit -shotMode Build
           xcrun simctl ui "$UDID" content_size large
           shot 23-sideways -shots focus -shotMode Build -shotRunning 42 -shotSideways 1
           shot 24-sideways -shots focus -shotMode Admin -shotRunning 12 -shotSideways 1
