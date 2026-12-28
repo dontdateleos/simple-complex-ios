@@ -85,8 +85,8 @@ enum DayWrap {
         day.on = Clock.totals(on: date, ctx).filter { !rest.contains($0.key) }.values.reduce(0, +)
         day.done = tasks.filter { !$0.isHabit && $0.done && ($0.doneAt ?? .distantPast) >= start }.count
         let tomorrow = tomorrowKey(now)
-        // Leftovers: open one-off tasks, apart from ones already sent to tomorrow.
-        day.leftovers = tasks.filter { !$0.done && !$0.repeats && !$0.isHabit && $0.focusDay != tomorrow }
+        // Leftovers: open one-off tasks, apart from ones already planned for tomorrow or later.
+        day.leftovers = tasks.filter { !$0.done && !$0.repeats && !$0.isHabit && $0.focusDay < tomorrow }
         let habits = tasks.filter { $0.isHabit && $0.isDue(on: date) }
         day.habits = habits.count
         day.habitsDone = habits.filter { $0.wasDone(on: date) }.count
@@ -135,6 +135,7 @@ struct WrapSheet: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Mode.order) private var modes: [Mode]
+    @Environment(AppModel.self) private var app
     @State private var day = DayWrap.Day()
     @State private var sorted: Set<UUID> = []
 
@@ -171,7 +172,7 @@ struct WrapSheet: View {
                                 Text(staleNames(stale)).font(.footnote).foregroundStyle(Color.mute).lineLimit(2)
                             }
                             Spacer(minLength: 8)
-                            Button("Let go") { withAnimation { stale.forEach(drop) } }
+                            Button("Let go") { letGo(stale) }
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 16).frame(minHeight: 38)
                                 .background(Color.ink, in: Capsule())
@@ -213,6 +214,8 @@ struct WrapSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .tint(Color.ink)
         }
+        // The main screen's bar is behind this sheet.
+        .overlay(alignment: .bottom) { ToastBar() }
         .onAppear { day = DayWrap.today(ctx) }
     }
 
@@ -234,10 +237,10 @@ struct WrapSheet: View {
                 .tint(Color(hex: "#2E6B4F"))
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { withAnimation { drop(t) } } label: { Label("Let go", systemImage: "wind") }
+            Button(role: .destructive) { letGo([t]) } label: { Label("Let go", systemImage: "wind") }
         }
         .accessibilityAction(named: "Plan for tomorrow") { tomorrow(t) }
-        .accessibilityAction(named: "Let go") { drop(t) }
+        .accessibilityAction(named: "Let go") { letGo([t]) }
     }
 
     private func stat(_ big: String, _ small: String) -> some View {
@@ -257,10 +260,17 @@ struct WrapSheet: View {
     }
 
     /// Let it go: hidden for 30 days, then removed. Time › Let go brings it back.
-    private func drop(_ t: TaskItem) {
-        sorted.insert(t.id)
-        t.letGo()
+    private func letGo(_ ts: [TaskItem]) {
+        let before = ts.map(TaskCopy.init), ids = ts.map(\.id), ctx = ctx
+        withAnimation {
+            sorted.formUnion(ids)
+            ts.forEach { $0.letGo() }
+        }
         try? ctx.save()
+        app.show(ts.count == 1 ? "Let go" : "Let go of \(ts.count) tasks") {
+            before.forEach { $0.putBack(ctx) }
+            sorted.subtract(ids)
+        }
     }
 
     private func staleNames(_ ts: [TaskItem]) -> String {

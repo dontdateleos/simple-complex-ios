@@ -176,6 +176,10 @@ private struct ModeEditor: View {
                 Clock.markPastFired(ctx)
             } label: { Label("Auto-switch time", systemImage: "clock").foregroundStyle(accent) }
 
+            #if QUIET_APPS
+            QuietAppsRow(mode: mode.id)
+            #endif
+
             Button("Delete mode", role: .destructive, action: delete)
                 .disabled(isFirst && isLast)
         } header: {

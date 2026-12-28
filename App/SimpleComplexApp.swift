@@ -32,7 +32,11 @@ final class AppModel {
     var block: Int = Clock.blockMinutes
     /// The project the running clock counts toward.
     var projectID: UUID? = Clock.projectID
-    var toast: String?
+    var toast: Toast?
+    /// The task whose Move and Delete are showing. Only one row is open at a time.
+    var openRow: UUID?
+    /// The task being dragged to a new place in its list.
+    var dragging: UUID?
     /// The mode you're looking at, when it isn't the one the clock is running in. Browsing never moves the clock.
     var viewID: UUID?
 
@@ -53,11 +57,22 @@ final class AppModel {
         Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: runningSince != nil))
     }
 
-    func show(_ message: String) {
-        toast = message
+    struct Toast {
+        let id = UUID()
+        let text: String
+        /// Takes it back, when it can be.
+        let undo: (() -> Void)?
+    }
+
+    /// With `undo`, it stays longer and offers Undo; longer still with VoiceOver, which has to get to it.
+    func show(_ message: String, undo: (() -> Void)? = nil) {
+        let t = Toast(text: message, undo: undo)
+        toast = t
+        let voice = UIAccessibility.isVoiceOverRunning
+        if undo != nil && voice { UIAccessibility.post(notification: .announcement, argument: "\(message). Undo is at the bottom of the screen.") }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.6))
-            if toast == message { toast = nil }
+            try? await Task.sleep(for: .seconds(undo == nil ? 2.6 : voice ? 20 : 6))
+            if toast?.id == t.id { toast = nil }
         }
     }
 }

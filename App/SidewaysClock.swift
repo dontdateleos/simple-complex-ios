@@ -20,7 +20,7 @@ struct SidewaysClock: View {
     /// The task at the top of this mode's list.
     private var next: TaskItem? {
         tasks.filter { $0.modeID == mode?.id && !$0.done && !$0.isHabit && $0.isDue() }
-            .min { ($0.isFocus() ? 0 : 1, $0.createdAt) < ($1.isFocus() ? 0 : 1, $1.createdAt) }
+            .min { ($0.isFocus() ? 0 : 1, $0.sortKey) < ($1.isFocus() ? 0 : 1, $1.sortKey) }
     }
 
     var body: some View {

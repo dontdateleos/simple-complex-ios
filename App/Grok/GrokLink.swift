@@ -416,6 +416,7 @@ final class GrokLink {
                 if t.repeats && old != nil { let days = t.repeatSet; t.repeatSet = []; t.setRepeat(days) }
                 if item.timesADay > 1 && t.repeats { t.target = min(item.timesADay, 50) }
                 t.origin = s.sender
+                if let old { t.sortKey = old.sortKey + Double(i) / 1000 }
                 ctx.insert(t)
             }
             if let old { ctx.delete(old) }

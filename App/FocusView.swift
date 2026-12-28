@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 import SwiftData
 import WidgetKit
+import UniformTypeIdentifiers
 
 /// The main screen: the current mode's colour floods the top half, tasks sit on a sheet below.
 struct FocusView: View {
@@ -21,6 +22,7 @@ struct FocusView: View {
     @State private var confirmDelete: Mode?
     @State private var showWrap = false
     @State private var showYear = false
+    @State private var showExport = false
     /// Held here rather than in its row, so the sheet stays open when a change moves the task off this list.
     @State private var openTask: TaskItem?
     @State private var shotGap: TimeEditTarget?
@@ -73,17 +75,8 @@ struct FocusView: View {
             .animation(.easeInOut(duration: 0.4), value: hex)
             }
 
-            if let t = app.toast {
-                Text(t)
-                    .font(.subheadline)
-                    .padding(.horizontal, 18).padding(.vertical, 12)
-                    .background(Color.ink, in: Capsule())
-                    .foregroundStyle(Color.paper)
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            ToastBar()
         }
-        .animation(.spring(duration: 0.3), value: app.toast)
         .sheet(isPresented: $showTime) { TimeSheet() }
         .sheet(isPresented: $showCapture) {
             CaptureSheet(defaultMode: current?.id, defaultProject: projectFilter)
@@ -92,6 +85,7 @@ struct FocusView: View {
         .sheet(isPresented: $showModes, onDismiss: { app.refresh() }) { ModesSheet() }
         .sheet(isPresented: $showWrap) { WrapSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showYear) { YearSheet() }
+        .sheet(isPresented: $showExport) { ExportSheet() }
         .sheet(item: $openTask) { TaskDetailSheet(task: $0) }
         .sheet(item: $shotGap) { TimeEditSheet(target: $0) }
         .confirmationDialog("Delete \(confirmDelete?.name ?? "mode")?",
@@ -115,6 +109,7 @@ struct FocusView: View {
                 showModes = screen == "modes" || screen == "grok" || screen == "fold"
                 showWrap = screen == "wrap"
                 showYear = screen == "year"
+                showExport = screen == "export"
                 // After the mode settles, as changing mode clears the picked project.
                 if let f = Shots.filter { Task { try? await Task.sleep(for: .seconds(1)); projectFilter = projects.first { $0.name.lowercased() == f }?.id } }
                 if screen == "gap", let g = FixTime.gaps(Clock.spans(on: .now, ctx)).first { shotGap = .gap(g) }
@@ -130,12 +125,13 @@ struct FocusView: View {
             app.refresh()
             Nudges.reschedule(ctx)
             openWrapIfAsked()
+            openCaptureIfAsked()
             Task { await GrokLink.shared.refresh() }
         }
         .onChange(of: scenePhase) { old, phase in
             // Back from the background: show the mode the clock is in again.
             if phase == .active && old == .background { app.viewID = nil }
-            if phase == .active { app.refresh(); catchUp(); Clock.changed(ctx); openWrapIfAsked(); Task { await GrokLink.shared.refresh() } }
+            if phase == .active { app.refresh(); catchUp(); Clock.changed(ctx); openWrapIfAsked(); openCaptureIfAsked(); Task { await GrokLink.shared.refresh() } }
             if phase == .background { Task { await GrokLink.shared.push() }; Nudges.reschedule(ctx) }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
@@ -153,10 +149,11 @@ struct FocusView: View {
             if let f = projectFilter, !ids.contains(f) { projectFilter = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: DayWrap.openNotice)) { _ in openWrapIfAsked() }
+        .onReceive(NotificationCenter.default.publisher(for: OpenCaptureIntent.notice)) { _ in openCaptureIfAsked() }
         .onChange(of: hex) { old, new in pour(from: old, to: new) }
         .onOpenURL { handle($0) }
         .onChange(of: app.activeID) { _, _ in Nudges.scheduleBlock(ctx) }
-        .onChange(of: app.shownID) { _, _ in projectFilter = nil }
+        .onChange(of: app.shownID) { _, _ in projectFilter = nil; app.openRow = nil }
         .onChange(of: app.runningSince) { _, since in
             if since != nil && Nudges.blockNudge && !Store.defaults.bool(forKey: "nudge.asked") {
                 Store.defaults.set(true, forKey: "nudge.asked")
@@ -245,6 +242,8 @@ struct FocusView: View {
             }
         }
         .coordinateSpace(.named("top"))
+        // Everything up here is large already, or a label that has to fit beside another. The sheet below grows all the way.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .sensoryFeedback(.success, trigger: cheers)
         .foregroundStyle(on)
         .contentShape(Rectangle())
@@ -347,17 +346,21 @@ struct FocusView: View {
                         .padding(.trailing, 2)
                         .accessibilityHidden(true)
                     } else {
-                        Text(running ? "+\(fmt(elapsed - block)) over" : "of").opacity(0.85)
+                        // Stopped, it's only the length you've picked: "of 60m" beside today's time read as a missed goal.
+                        if running { Text("+\(fmt(elapsed - block)) over").opacity(0.85) }
+                        else { Image(systemName: "timer").font(.system(size: 14, weight: .semibold)).opacity(0.85) }
                     }
                     Text(app.block == 120 ? "2h" : "\(app.block)m").fontWeight(.semibold)
-                    if !running { Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)) }
+                    if !running { Text("block").opacity(0.85) }
                 }
                 .font(.subheadline)
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 14)
                 .frame(height: 40)
                 .background(on.opacity(0.15), in: Capsule())
             }
-            .accessibilityLabel(running && elapsed <= block ? "Block length, \(fmt(block)). \(fmt(max(block - elapsed, 0))) left" : "Focus block length")
+            .accessibilityLabel(running && elapsed <= block ? "Block length, \(fmt(block)). \(fmt(max(block - elapsed, 0))) left" : "Focus block, \(fmt(block))")
             }
             Button { toggle() } label: {
                 Image(systemName: running ? "pause.fill" : "play")
@@ -495,8 +498,7 @@ struct FocusView: View {
         let modeProjects = projects.filter { $0.modeID == m?.id }
         let today = Calendar.current.startOfDay(for: .now)
         let inView = tasks.filter { $0.modeID == m?.id && (projectFilter == nil || $0.projectID == projectFilter) && $0.isDue() && !$0.isHabit }
-        let visible = inView.filter { !$0.done || ($0.doneAt ?? .distantPast) >= today }
-            .sorted { ($0.done ? 2 : $0.isFocus() ? 0 : 1, $0.createdAt) < ($1.done ? 2 : $1.isFocus() ? 0 : 1, $1.createdAt) }
+        let visible = TaskOrder.sorted(inView.filter { !$0.done || ($0.doneAt ?? .distantPast) >= today })
         let cleared = inView.filter { $0.done && ($0.doneAt ?? .distantPast) >= today }.count
         let open = inView.filter { !$0.done }.count
         let picked = modeProjects.first { $0.id == projectFilter }
@@ -538,17 +540,17 @@ struct FocusView: View {
                     // Under All: tasks with no project first, then one small heading per project.
                     let ids = Set(modeProjects.map(\.id))
                     ForEach(visible.filter { $0.projectID.map { !ids.contains($0) } ?? true }) { t in
-                        TaskRow(task: t, tint: tint, onTint: onTint) { openTask = t }
+                        row(t, visible, tint, onTint)
                     }
                     ForEach(modeProjects) { p in
                         let mine = visible.filter { $0.projectID == p.id }
                         if !mine.isEmpty {
                             projectHeading(p, done: mine.filter(\.done).count, of: mine.count)
-                            ForEach(mine) { t in TaskRow(task: t, tint: tint, onTint: onTint) { openTask = t } }
+                            ForEach(mine) { t in row(t, visible, tint, onTint) }
                         }
                     }
                 } else {
-                    ForEach(visible) { t in TaskRow(task: t, tint: tint, onTint: onTint) { openTask = t } }
+                    ForEach(visible) { t in row(t, visible, tint, onTint) }
                 }
                 if visible.isEmpty {
                     // The blob, resting, in the mode's colour.
@@ -596,6 +598,29 @@ struct FocusView: View {
         .foregroundStyle(Color.ink)
         .background(Color.paper, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
         .padding(.top, -28)
+    }
+
+    private func row(_ t: TaskItem, _ list: [TaskItem], _ tint: Color, _ onTint: Color) -> some View {
+        TaskRow(task: t, tint: tint, onTint: onTint, open: { openTask = t },
+                drop: { id, after in
+                    guard let moved = tasks.first(where: { $0.id == id }), moved.modeID == t.modeID else { return }
+                    place(moved, after: after, of: t, in: list)
+                },
+                nudge: { by in
+                    // One place up or down, for VoiceOver.
+                    let part = list.filter { $0.projectID == t.projectID && TaskOrder.rank($0) == TaskOrder.rank(t) }
+                    guard let i = part.firstIndex(where: { $0.id == t.id }), part.indices.contains(i + by) else { return }
+                    place(t, after: by > 0, of: part[i + by], in: list)
+                })
+    }
+
+    /// Dropped under another project's heading, a task joins that project.
+    private func place(_ t: TaskItem, after: Bool, of target: TaskItem, in list: [TaskItem]) {
+        withAnimation(.snappy) {
+            t.projectID = target.projectID
+            TaskOrder.place(t, after: after, of: target, in: list.filter { $0.projectID == target.projectID })
+        }
+        try? ctx.save()
     }
 
     /// "Website · 7h 10m this week", or its goal until it has time. Tapping it filters to the project.
@@ -719,6 +744,13 @@ struct FocusView: View {
         showWrap = true
     }
 
+    /// The Add task control asked for Quick capture.
+    private func openCaptureIfAsked() {
+        guard OpenCaptureIntent.pending else { return }
+        OpenCaptureIntent.pending = false
+        showCapture = true
+    }
+
     /// Coming back to the app: if the Still working? question went unanswered, stop at the last tap. Then count this as a tap.
     private func checkStill() {
         if let at = Clock.autoStopIfIgnored(ctx) {
@@ -753,17 +785,53 @@ struct FocusView: View {
 }
 
 /// One task: tap the circle to tick it, tap the text to edit, the chevron (or a long-press) to open it.
+/// Pull it right to start the clock on it, left for Move and Delete. Hold and drag to put it somewhere else.
 struct TaskRow: View {
     @Bindable var task: TaskItem
     let tint: Color
     let onTint: Color
     let open: () -> Void
+    /// Another task (its id) was dropped on this one, on its lower half or not.
+    let drop: (UUID, Bool) -> Void
+    /// Move this one up (-1) or down (1).
+    let nudge: (Int) -> Void
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Environment(AppModel.self) private var app
-    /// How far the row is pulled to the right, and whether letting go would start the clock.
+    @ScaledMetric(relativeTo: .body) private var circle = 26.0
+    /// How far the finger has pulled the row.
     @State private var pull: CGFloat = 0
-    private var armed: Bool { pull >= 72 }
+    @State private var height: CGFloat = 0
+    /// Where a dragged task would land: above this one, below it, or not here.
+    @State private var landing: VerticalEdge?
+
+    private static let actions: CGFloat = 152
+    /// Move and Delete are showing.
+    private var opened: Bool { app.openRow == task.id }
+    /// Where the row sits: right for the clock (open tasks only), left for its buttons, stiff past either.
+    private var shift: CGFloat {
+        let x = pull - (opened ? Self.actions : 0)
+        if x > 0 { return opened || task.done ? 0 : x < 90 ? x : 90 + (x - 90) * 0.2 }
+        return x > -Self.actions ? x : -Self.actions + (x + Self.actions) * 0.2
+    }
+    /// Letting go would start the clock.
+    private var armed: Bool { shift >= 72 }
+
+    private func close() { withAnimation(.snappy) { pull = 0; if opened { app.openRow = nil } } }
+
+    private func delete() {
+        let copy = TaskCopy(task), ctx = ctx
+        withAnimation(.snappy) { if opened { app.openRow = nil }; ctx.delete(task) }
+        try? ctx.save()
+        app.show("Task deleted") { copy.bringBack(ctx) }
+    }
+
+    private func move(to m: Mode) {
+        let copy = TaskCopy(task), ctx = ctx
+        withAnimation(.snappy) { if opened { app.openRow = nil }; task.modeID = m.id; task.projectID = nil }
+        try? ctx.save()
+        app.show("Moved to \(m.name)") { copy.putBack(ctx) }
+    }
 
     /// Doing this now: the clock starts (or moves) here, counting toward the task's project.
     private func startHere() {
@@ -777,44 +845,84 @@ struct TaskRow: View {
     var body: some View {
         row
             .background(Color.paper)
-            .offset(x: pull)
+            .overlay {
+                // Open, a tap anywhere on it closes it.
+                if opened { Color.clear.contentShape(Rectangle()).onTapGesture(perform: close).accessibilityHidden(true) }
+            }
+            .offset(x: shift)
+            .background(alignment: .trailing) { if shift < 0 { buttons } }
             .background(alignment: .leading) {
-                if pull > 0 {
+                if shift > 0 {
                     Image(systemName: "play.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(armed ? onTint : Color.mute)
                         .frame(width: 40, height: 40)
                         .background(armed ? tint : Color.card, in: RoughCircle())
                         .scaleEffect(armed ? 1 : 0.8)
-                        .opacity(min(pull / 40, 1))
+                        .opacity(min(shift / 40, 1))
                         .animation(.spring(response: 0.25, dampingFraction: 0.6), value: armed)
                         .accessibilityHidden(true)
                 }
             }
-            // Pull a task to the right to start the clock on it.
-            .simultaneousGesture(task.done ? nil : DragGesture(minimumDistance: 24)
+            .overlay(alignment: landing == .bottom ? .bottom : .top) {
+                if landing != nil { Capsule().fill(Color.ink).frame(height: 3).offset(y: landing == .bottom ? 1.5 : -1.5) }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .onDrop(of: [.dotTask], delegate: RowDrop(app: app, id: task.id, height: height, landing: $landing, drop: drop))
+            // Right starts the clock on it; left shows Move and Delete.
+            .simultaneousGesture(DragGesture(minimumDistance: 24)
                 .onChanged { v in
-                    guard v.translation.width > 0, v.translation.width > abs(v.translation.height) * 1.5 || pull > 0 else { return }
-                    let x = v.translation.width - 24
-                    pull = max(0, x < 90 ? x : 90 + (x - 90) * 0.2)
+                    let w = v.translation.width
+                    guard pull != 0 || abs(w) > abs(v.translation.height) * 1.5 else { return }
+                    if app.openRow != nil && !opened { withAnimation(.snappy) { app.openRow = nil } }
+                    pull = abs(w) <= 24 ? 0 : w - (w > 0 ? 24 : -24)
                 }
                 .onEnded { _ in
                     if armed { startHere() }
-                    withAnimation(.snappy) { pull = 0 }
+                    let left = shift < -Self.actions / 2
+                    withAnimation(.snappy) {
+                        pull = 0
+                        if left { app.openRow = task.id } else if opened { app.openRow = nil }
+                    }
                 })
             .sensoryFeedback(.impact(weight: .medium), trigger: armed) { _, now in now }
             .accessibilityAction(named: "Start the clock on this") { startHere() }
+            .accessibilityAction(named: "Move up") { nudge(-1) }
+            .accessibilityAction(named: "Move down") { nudge(1) }
+            .accessibilityAction(named: "Delete") { delete() }
+    }
+
+    /// Behind the row, once it's pulled left.
+    private var buttons: some View {
+        HStack(spacing: 0) {
+            Menu {
+                ForEach(modes.filter { $0.id != task.modeID }) { m in Button(m.name) { move(to: m) } }
+            } label: {
+                Text("Move").frame(width: Self.actions / 2).frame(maxHeight: .infinity).background(Color(hex: "#4A4744"))
+            }
+            Button(action: delete) {
+                Text("Delete").frame(width: Self.actions / 2).frame(maxHeight: .infinity).background(Color(hex: "#B3261E"))
+            }
+            .buttonStyle(.plain)
+        }
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .foregroundStyle(.white)
     }
 
     private var row: some View {
         HStack(spacing: 14) {
-            TaskCircle(task: task, tint: tint, onTint: onTint)
+            TaskCircle(task: task, tint: tint, onTint: onTint, size: circle) { before in
+                app.show("Done") { [ctx] in before.putBack(ctx) }
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 TextField("Task", text: $task.title, axis: .vertical)
                     .strikethrough(task.done)
                     .foregroundStyle(task.done ? Color.mute : Color.ink)
                     .onSubmit { try? ctx.save() }
+                    .accessibilityIdentifier("task-\(task.title)")
                 if let sub = subline {
                     HStack(spacing: 4) {
                         if task.isFocus() { Image(systemName: "sun.max.fill").font(.system(size: 10, weight: .semibold)) }
@@ -844,9 +952,15 @@ struct TaskRow: View {
         #if DEBUG
         .onAppear {
             if Shots.screen == "detail" && task.title == "Evening skincare" { open() }
-            if Shots.pull && task.title == "Send the invoice to Rooms" { pull = 84 }
+            if Shots.pull && task.title == "Pick three photos for the header" { pull = 84 }
+            if Shots.screen == "swipe" && task.title == "Pick three photos for the header" { app.openRow = task.id }
+            if Shots.screen == "undo" && task.title == "Pick three photos for the header" { delete() }
         }
         #endif
+        .onDrag {
+            app.dragging = task.id
+            return NSItemProvider(item: Data(task.id.uuidString.utf8) as NSData, typeIdentifier: UTType.dotTask.identifier)
+        }
         .contextMenu {
             if !task.done {
                 Button { startHere() } label: { Label("Start the clock on this", systemImage: "play") }
@@ -856,10 +970,10 @@ struct TaskRow: View {
             }
             Menu("Move to") {
                 ForEach(modes.filter { $0.id != task.modeID }) { m in
-                    Button(m.name) { task.modeID = m.id; task.projectID = nil; try? ctx.save() }
+                    Button(m.name) { move(to: m) }
                 }
             }
-            Button(role: .destructive) { ctx.delete(task); try? ctx.save() } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { delete() } label: { Label("Delete", systemImage: "trash") }
         }
     }
 
@@ -867,6 +981,7 @@ struct TaskRow: View {
     private var subline: String? {
         var parts: [String] = []
         if task.isFocus() { parts.append("Today") }
+        if let day = task.plannedLabel() { parts.append(day) }
         if task.repeats { parts.append(Weekday.label(task.repeatSet)) }
         let p = task.progress()
         if p.1 > 0 { parts.append(task.done ? "\(p.1) steps" : "\(p.0) of \(p.1) steps") }
@@ -877,6 +992,38 @@ struct TaskRow: View {
         }
         if parts.isEmpty && !task.note.isEmpty { parts.append("Note") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+extension UTType {
+    /// A task being dragged inside the app. Its own type, so it can't be dropped into a task's text.
+    static let dotTask = UTType(exportedAs: "com.jordandf.simplecomplex.task")
+}
+
+/// Shows where a dragged task would land, and puts it there.
+private struct RowDrop: DropDelegate {
+    let app: AppModel
+    let id: UUID
+    let height: CGFloat
+    @Binding var landing: VerticalEdge?
+    let drop: (UUID, Bool) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { app.dragging != nil && info.hasItemsConforming(to: [.dotTask]) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        landing = app.dragging == id ? nil : info.location.y > height / 2 ? .bottom : .top
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { landing = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let after = info.location.y > height / 2
+        landing = nil
+        guard let moved = app.dragging else { return false }
+        app.dragging = nil
+        if moved != id { drop(moved, after) }
+        return true
     }
 }
 

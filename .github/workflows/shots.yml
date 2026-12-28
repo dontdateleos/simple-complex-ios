@@ -115,6 +115,25 @@ jobs:
           shot 35-switched -shots focus -shotMode Build -shotSplit 1
           shot 33-picked   -shots focus -shotMode Build -shotRunning 42 -shotProject Website -shotFilter Website
           shot 36-pull     -shots focus -shotMode Build -shotPull 1
+          shot n-undo     -shots undo -shotMode Build
+          shot n-swipe    -shots swipe -shotMode Build
+          shot n-welcome  -shots focus -shotMode Build -shotWelcome 1
+          shot n-export   -shots export -shotMode Build
+          shot n-words    -shots capture -shotMode Admin -shotWords 1
+          # The largest text iOS offers.
+          xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+          shot n-xl-build   -shots focus -shotMode Build
+          shot n-xl-run     -shots focus -shotMode Work -shotRunning 23
+          shot n-xl-empty   -shots focus -shotMode Admin -shotEmpty 1
+          shot n-xl-welcome -shots focus -shotMode Build -shotWelcome 1
+          shot n-xl-swipe   -shots swipe -shotMode Build
+          shot n-xl-time    -shots time -shotMode Build
+          shot n-xl-capture -shots capture -shotMode Admin -shotWords 1
+          shot n-xl-modes   -shots modes -shotMode Build
+          shot n-xl-detail  -shots detail -shotMode Off
+          shot n-xl-wrap    -shots wrap -shotMode Build -shotEvening 1
+          shot n-xl-export  -shots export -shotMode Build
+          xcrun simctl ui "$UDID" content_size large
           shot 23-sideways -shots focus -shotMode Build -shotRunning 42 -shotSideways 1
           shot 24-sideways -shots focus -shotMode Admin -shotRunning 12 -shotSideways 1
           shot 25-sideways -shots focus -shotMode Work -shotRunning 71 -shotSideways 1
@@ -141,6 +160,10 @@ jobs:
           shot d13-year   -shots year -shotMode Build
           shot d15-empty  -shots focus -shotMode Off -shotEmpty 1
           shot d16-review -shots focus -shotMode Build -shotReview 1
+          shot n-d-undo   -shots undo -shotMode Build
+          shot n-d-swipe  -shots swipe -shotMode Build
+          shot n-d-export -shots export -shotMode Build
+          shot n-d-words  -shots capture -shotMode Admin -shotWords 1
           shot d20-signoff -shots modes -shotMode Build -shotSignOff 1
           # The App Store's six (tools/frame.py frames them), in a time zone where it's just after five in the afternoon.
           xcrun simctl ui "$UDID" appearance light

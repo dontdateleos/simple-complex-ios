@@ -5,7 +5,7 @@ import SwiftData
 /// Screenshot mode, Debug builds only. Launching with `-shots <screen>` replaces the data with a
 /// made-up day and opens one screen, so `.github/workflows/shots.yml` can photograph the app on a
 /// simulator. Screens: focus, time, capture, modes, detail (opens the Evening skincare routine),
-/// habit (opens the Water habit). Options: `-shotMode <mode name>` picks the mode
+/// habit (opens the Water habit), export, swipe (a row pulled left), undo (a task just deleted). Options: `-shotMode <mode name>` picks the mode
 /// on show, `-shotRunning <minutes>` leaves the clock running for that long.
 @MainActor
 enum Shots {
@@ -28,6 +28,9 @@ enum Shots {
 
     /// `-shotPull 1`: a task pulled to the right, about to start the clock.
     static var pull: Bool { arg("-shotPull") == "1" }
+
+    /// `-shotWords 1`: Quick capture with a day, a repeat and a #project typed.
+    static var words: Bool { arg("-shotWords") == "1" }
 
     /// `-shotFilter <project>`: pick this project's chip. `-shotProject <project>`: the running clock counts toward it.
     /// `-shotAsk 1`: a stretch with no project, for "Was this Website?". `-shotSplit 1`: today's Build split between projects.
@@ -241,6 +244,16 @@ enum Shots {
             Clock.start(build.id, ctx, from: ago(42))
             Clock.count(site.id, in: build.id, at: ago(41), ctx)
             Clock.count(letter.id, in: build.id, at: ago(12), ctx)
+            return
+        }
+        // `-shotWelcome 1`: a phone that has never run the clock.
+        if arg("-shotWelcome") == "1" {
+            for t in (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? [] { ctx.delete(t) }
+            for s in (try? ctx.fetch(FetchDescriptor<Session>())) ?? [] { ctx.delete(s) }
+            for p in Store.projects(ctx) { ctx.delete(p) }
+            try? ctx.save()
+            GrokLink.shared.suggestions = []
+            Store.defaults.removeObject(forKey: "clock.ever")
             return
         }
         if let p = arg("-shotProject")?.lowercased(), let project = [site, letter].first(where: { $0.name.lowercased() == p }) {

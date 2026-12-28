@@ -68,6 +68,43 @@ struct ToggleClockIntent: LiveActivityIntent {
     }
 }
 
+/// The Control Center switch: on starts the clock where it last was, off pauses it.
+struct SetClockIntent: SetValueIntent, LiveActivityIntent {
+    static var title: LocalizedStringResource = "Turn the clock on or off"
+    static var isDiscoverable = false
+
+    @Parameter(title: "Running") var value: Bool
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let ctx = ModelContext(Store.container)
+        Clock.settle(ctx)
+        if value != Clock.isRunning { Clock.toggle(ctx) }
+        return .result()
+    }
+}
+
+/// Opens the app on Quick capture.
+struct OpenCaptureIntent: AppIntent {
+    static var title: LocalizedStringResource = "Open Quick capture"
+    static var description = IntentDescription("Opens Dot Points ready to add tasks.")
+    static var openAppWhenRun = true
+
+    static let notice = Notification.Name("sc.openCapture")
+    /// Read by the main screen when it comes up.
+    static var pending: Bool {
+        get { Store.defaults.bool(forKey: "capture.pending") }
+        set { Store.defaults.set(newValue, forKey: "capture.pending") }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        Self.pending = true
+        NotificationCenter.default.post(name: Self.notice, object: nil)
+        return .result()
+    }
+}
+
 /// "Yes, keep going" on the Still working? question: counts as a touch, so it asks again three blocks later.
 struct KeepGoingIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Keep going"

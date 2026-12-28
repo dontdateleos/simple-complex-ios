@@ -379,16 +379,20 @@ struct TaskCircle: View {
     let tint: Color
     let onTint: Color
     var size: CGFloat = 26
+    /// Called after a tick (not an untick) with the task as it was.
+    var ticked: ((TaskCopy) -> Void)? = nil
     @Environment(\.modelContext) private var ctx
 
     var body: some View {
         let p = task.progress()
         let n = p.0, of = p.1
         Button {
+            let before = TaskCopy(task)
             withAnimation(.easeOut(duration: 0.2)) {
                 task.setDone(!task.done)
                 try? ctx.save()
             }
+            if task.done { ticked?(before) }
         } label: {
             ZStack {
                 RoughCircle().fill(task.done ? tint : .clear)

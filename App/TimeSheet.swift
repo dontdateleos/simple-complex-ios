@@ -15,6 +15,7 @@ struct TimeSheet: View {
     @State private var tick = 0
     @State private var editing: TimeEditTarget?
     @State private var showYear = false
+    @State private var showExport = false
 
     private let refresh = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
@@ -43,6 +44,7 @@ struct TimeSheet: View {
         .onReceive(refresh) { _ in if app.runningSince != nil { tick += 1 } }
         .sheet(item: $editing) { TimeEditSheet(target: $0) { tick += 1 } }
         .sheet(isPresented: $showYear) { YearSheet() }
+        .sheet(isPresented: $showExport) { ExportSheet() }
     }
 
     private func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
@@ -303,7 +305,19 @@ struct TimeSheet: View {
         let cleared = recent.map { $0.2.count }.reduce(0, +)
 
         return VStack(alignment: .leading, spacing: 0) {
-            Text("History").font(.title2.weight(.heavy)).padding(.top, 30)
+            HStack(alignment: .firstTextBaseline) {
+                Text("History").font(.title2.weight(.heavy))
+                Spacer()
+                if !sessions.isEmpty {
+                    Button { showExport = true } label: {
+                        Label("Export", systemImage: "square.and.arrow.up").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.ink)
+                    .accessibilityLabel("Export time")
+                }
+            }
+            .padding(.top, 20)
             Text(rows.isEmpty ? "Your days land here once you run the clock or clear tasks." : "Last 30 days" + (filter.map { " in \(name($0))" } ?? "") + ".")
                 .foregroundStyle(Color.mute).padding(.top, 4)
 

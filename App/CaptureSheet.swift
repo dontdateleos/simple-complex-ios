@@ -19,6 +19,8 @@ struct CaptureSheet: View {
     @State private var preview: [Draft]?
     @State private var sorting = false
     @State private var note = ""
+    /// Lines to add exactly as typed.
+    @State private var asTyped: Set<String> = []
     @FocusState private var focused: Bool
 
     struct Draft: Identifiable {
@@ -26,6 +28,11 @@ struct CaptureSheet: View {
         var title: String
         var mode: UUID
         var project: UUID?
+        /// The day and repeat read off the end of the line, and the line itself, for putting them back.
+        var words = CaptureWords.Found(title: "")
+        var line = ""
+        /// A #project on the line decides where it goes, whatever the sort thinks.
+        var tagged: Bool { words.tag != nil }
     }
 
     var body: some View {
@@ -43,6 +50,8 @@ struct CaptureSheet: View {
                         .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
                         .onChange(of: text) { _, _ in preview = nil; note = "" }
 
+                    if preview == nil { found }
+
                     if let preview {
                         VStack(spacing: 0) {
                             ForEach(preview) { d in
@@ -50,7 +59,7 @@ struct CaptureSheet: View {
                                     HStack(spacing: 10) {
                                         RoughCircle().fill(color(d.mode)).frame(width: 12, height: 12)
                                         Text(d.title).frame(maxWidth: .infinity, alignment: .leading)
-                                        Text(label(d)).font(.footnote).foregroundStyle(Color.mute)
+                                        Text([label(d), CaptureWords.label(d.words)].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(Color.mute)
                                     }
                                     .frame(minHeight: 46)
                                     .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
@@ -102,6 +111,10 @@ struct CaptureSheet: View {
             project = defaultProject
             focused = true
             #if DEBUG
+            if Shots.words {
+                focused = false
+                text = "Send the invoice tomorrow\nWater the plants every Sunday\nPick three photos #Website\nRead the Friday report"
+            }
             if Shots.store {
                 focused = false
                 text = "Send Kim the numbers\nPhotos for the header\nBook the dentist\nPay the power bill\nCall Mum"
@@ -134,9 +147,48 @@ struct CaptureSheet: View {
                 cur = m.id; curProject = nil; continue
             }
             let t = CaptureParser.clean(line)
-            if !t.isEmpty { out.append(Draft(title: t, mode: cur, project: cur == start ? curProject : nil)) }
+            guard !t.isEmpty else { continue }
+            let w = asTyped.contains(t) ? CaptureWords.Found(title: t) : CaptureWords.read(t) { place($0, near: cur) != nil }
+            let at = w.tag.flatMap { place($0, near: cur) } ?? (cur, cur == start ? curProject : nil)
+            out.append(Draft(title: w.title, mode: at.0, project: at.1, words: w, line: t))
         }
         return out
+    }
+
+    /// Where a #word goes: a project's name (this mode's first), or a mode's.
+    private func place(_ tag: String, near mode: UUID) -> (UUID, UUID?)? {
+        let named = projects.filter { CaptureWords.key($0.name) == tag }
+        if let p = named.first(where: { $0.modeID == mode }) ?? named.first { return (p.modeID, p.id) }
+        return modes.first { CaptureWords.key($0.name) == tag }.map { ($0.id, nil) }
+    }
+
+    /// What was read off the ends of the lines. Tap one to keep that line as you typed it.
+    @ViewBuilder
+    private var found: some View {
+        let list = parsed().filter { !$0.words.isPlain }
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(list.enumerated()), id: \.offset) { _, d in
+                    Button { asTyped.insert(d.line) } label: {
+                        HStack(spacing: 10) {
+                            Text(d.title).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(spacing: 6) {
+                                Text([CaptureWords.label(d.words), d.tagged ? label(d) : nil].compactMap { $0 }.joined(separator: " · "))
+                                Image(systemName: "xmark").font(.caption2.weight(.bold)).opacity(0.7)
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 11).padding(.vertical, 7)
+                            .foregroundStyle(Color(hex: "#1D1C1A"))
+                            .background(Color(hex: Palette.orange), in: Capsule())
+                        }
+                        .font(.subheadline)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Keeps the line as you typed it")
+                }
+            }
+        }
     }
 
     private func sort() async {
@@ -149,11 +201,11 @@ struct CaptureSheet: View {
             // You kept typing: this sort is missing those lines, so leave the text as it is.
             guard text == before else { return }
             preview = drafts.enumerated().map { i, d in
-                guard i < result.count else { return d }
+                guard i < result.count, !d.tagged else { return d }
                 let r = result[i]
                 let m = modes.first { $0.name.lowercased() == r.mode.lowercased() }?.id ?? d.mode
                 let p = projects.first { $0.modeID == m && $0.name.lowercased() == r.project.lowercased() }?.id
-                return Draft(title: r.text.isEmpty ? d.title : r.text, mode: m, project: p)
+                return Draft(title: r.text.isEmpty ? d.title : r.text, mode: m, project: p, words: d.words, line: d.line)
             }
         } catch {
             note = "Couldn't sort right now. You can still add them to one mode."
@@ -173,7 +225,10 @@ struct CaptureSheet: View {
         guard !items.isEmpty else { focused = true; return }
         let now = Date.now
         for (i, d) in items.enumerated() {
-            ctx.insert(TaskItem(modeID: d.mode, projectID: d.project, title: d.title, createdAt: now.addingTimeInterval(Double(i) / 1000)))
+            let t = TaskItem(modeID: d.mode, projectID: d.project, title: d.title, createdAt: now.addingTimeInterval(Double(i) / 1000))
+            t.focusDay = d.words.day
+            if !d.words.days.isEmpty { t.setRepeat(d.words.days) }
+            ctx.insert(t)
         }
         try? ctx.save()
         let names = Array(Set(items.map { name($0.mode) })).sorted()

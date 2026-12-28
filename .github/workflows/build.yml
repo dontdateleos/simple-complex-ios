@@ -30,9 +30,10 @@ jobs:
       - name: Build for the simulator (no signing needed)
         run: |
           set -o pipefail
+          # QUIET_APPS: App/QuietApps.swift is off until Apple approves Family Controls, so compile it here. The tests below build without it.
           xcodebuild -project SimpleComplex.xcodeproj -scheme SimpleComplex \
             -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
+            CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG QUIET_APPS" build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
           # Apple turns away an upload whose app or extensions use UserDefaults without saying why.
           APP=$(find ~/Library/Developer/Xcode/DerivedData -path "*Build/Products*" -name SimpleComplex.app -type d | head -1)

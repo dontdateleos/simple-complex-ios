@@ -37,6 +37,14 @@ enum Clock {
 
     static var isRunning: Bool { runningSince != nil }
 
+    /// Whether any time has ever been tracked, here or on another phone. Until then the welcome card shows.
+    static func everStarted(_ ctx: ModelContext) -> Bool {
+        if d.bool(forKey: "clock.ever") { return true }
+        guard isRunning || ((try? ctx.fetchCount(FetchDescriptor<Session>())) ?? 0) > 0 else { return false }
+        d.set(true, forKey: "clock.ever")
+        return true
+    }
+
     // MARK: Still working?
 
     /// The last time you touched the clock or opened the app.
@@ -165,6 +173,7 @@ enum Clock {
 
     private static func begin(_ mode: UUID, at: Date, _ ctx: ModelContext) {
         runningSince = at
+        d.set(true, forKey: "clock.ever")
         changedAt = .now
         marks = [Mark(project: remembered(mode, ctx), from: at)]
     }
@@ -251,6 +260,7 @@ enum Clock {
     /// Tell the widget, Live Activity and watch that something changed.
     static func changed(_ ctx: ModelContext?) {
         WidgetCenter.shared.reloadAllTimelines()
+        ControlCenter.shared.reloadAllControls()
         onChange?()
         let context = ctx ?? ModelContext(Store.container)
         let mode = Store.mode(activeModeID, context)

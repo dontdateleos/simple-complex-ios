@@ -19,6 +19,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
             let ctx = ModelContext(Store.container)
             Nudges.scheduleBlock(ctx)
             Nudges.scheduleStill(ctx)
+            #if QUIET_APPS
+            QuietApps.apply()
+            #endif
         }
         guard let session else { return }
         session.delegate = self

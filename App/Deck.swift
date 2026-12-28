@@ -9,6 +9,8 @@ struct Deck: View {
     let openTime: () -> Void
 
     @Environment(\.modelContext) private var ctx
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var type
     @State private var link = GrokLink.shared
     @Query(filter: #Predicate<TaskItem> { !$0.done }) private var open: [TaskItem]
     @Query(filter: #Predicate<TaskItem> { $0.done }) private var done: [TaskItem]
@@ -29,6 +31,7 @@ struct Deck: View {
     }
 
     enum Card: Identifiable {
+        case welcome
         case wrap(Int)
         case ask(ProjectAsk)
         case grok(Suggestion)
@@ -36,6 +39,7 @@ struct Deck: View {
 
         var id: String {
             switch self {
+            case .welcome: "welcome"
             case .wrap: "wrap"
             case .ask(let a): "ask-\(a.session.id)"
             case .grok(let s): "grok-\(s.id)"
@@ -46,9 +50,10 @@ struct Deck: View {
 
     private var cards: [Card] {
         var out: [Card] = []
+        if app.runningSince == nil && !Clock.everStarted(ctx) { out.append(.welcome) }
         if DayWrap.enabled && DayWrap.isEvening() {
             let tomorrow = DayWrap.tomorrowKey()
-            let n = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay != tomorrow }.count
+            let n = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay < tomorrow }.count
             if n > 0 { out.append(.wrap(n)) }
         }
         if let a = ProjectAsk.find(in: sessions, done: done, projects: projects, skipping: left) { out.append(.ask(a)) }
@@ -82,6 +87,7 @@ struct Deck: View {
         if !all.isEmpty {
             Stack(cards: all) { card in
                 switch card {
+                case .welcome: welcome
                 case .wrap(let n): line("\(n) left to sort today", button: "Wrap up", action: openWrap)
                 case .ask(let a): ProjectAskCard(ask: a) { withAnimation(.snappy) { _ = left.insert(a.session.id.uuidString) } }
                 case .grok(let s): SuggestionCard(s: s)
@@ -91,10 +97,23 @@ struct Deck: View {
         }
     }
 
+    /// Until the clock has been started once.
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Pick a mode. Press play.").font(.headline).foregroundStyle(Color.ink)
+            Text("Swipe the top to change modes. Use + to add tasks.").font(.subheadline).foregroundStyle(Color.mute)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 22))
+        .accessibilityElement(children: .combine)
+    }
+
     private func line(_ text: String, button: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Text(text).font(.subheadline).foregroundStyle(Color.ink).lineLimit(1)
+                Text(text).font(.subheadline).foregroundStyle(Color.ink).lineLimit(type.isAccessibilitySize ? 4 : 1)
                 Spacer(minLength: 0)
                 Text(button)
                     .font(.subheadline.weight(.semibold))
@@ -103,8 +122,8 @@ struct Deck: View {
                     .foregroundStyle(Color.paper)
             }
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 6)
-            .background(Color.card, in: Capsule())
-            .contentShape(Capsule())
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 23))
+            .contentShape(RoundedRectangle(cornerRadius: 23))
         }
         .buttonStyle(.plain)
     }

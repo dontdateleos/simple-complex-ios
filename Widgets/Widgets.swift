@@ -10,6 +10,9 @@ struct SimpleComplexWidgets: WidgetBundle {
         CurrentModeWidget()
         HabitsWidget()
         ClockLiveActivity()
+        ClockControl()
+        ModeControl()
+        CaptureControl()
     }
 }
 

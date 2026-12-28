@@ -60,7 +60,7 @@ struct HabitStrip: View {
                                 .fixedSize()
                                 .foregroundStyle(Color.mute)
                                 .padding(.horizontal, 12)
-                                .frame(height: 36)
+                                .frame(minHeight: 36)
                                 .overlay(Capsule().stroke(Color.line))
                                 .contentShape(Capsule())
                                 .padding(.leading, 8)
@@ -97,7 +97,7 @@ struct HabitStrip: View {
             .font(.subheadline)
             .foregroundStyle(h.done ? Color.paper : Color.ink)
             .padding(.horizontal, 13)
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .background {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
