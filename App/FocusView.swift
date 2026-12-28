@@ -804,6 +804,8 @@ struct TaskRow: View {
     /// How far the finger has pulled the row.
     @State private var pull: CGFloat = 0
     @State private var height: CGFloat = 0
+    @State private var editing = false
+    @FocusState private var typing: Bool
     /// Where a dragged task would land: above this one, below it, or not here.
     @State private var landing: VerticalEdge?
 
@@ -920,11 +922,25 @@ struct TaskRow: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                TextField("Task", text: $task.title, axis: .vertical)
-                    .strikethrough(task.done)
-                    .foregroundStyle(task.done ? Color.mute : Color.ink)
-                    .onSubmit { try? ctx.save() }
-                    .accessibilityIdentifier("task-\(task.title)")
+                // A text field only while you're editing it: one takes the long press that a drag or the menu needs.
+                if editing {
+                    TextField("Task", text: $task.title, axis: .vertical)
+                        .focused($typing)
+                        .foregroundStyle(task.done ? Color.mute : Color.ink)
+                        .onSubmit { typing = false }
+                        .onAppear { typing = true }
+                        .onChange(of: typing) { _, on in if !on { editing = false; try? ctx.save() } }
+                } else {
+                    Text(task.title.isEmpty ? "Task" : task.title)
+                        .strikethrough(task.done)
+                        .foregroundStyle(task.done || task.title.isEmpty ? Color.mute : Color.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { editing = true }
+                        .accessibilityHint("Edits it")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("task-\(task.title)")
+                }
                 if let sub = subline {
                     HStack(spacing: 4) {
                         if task.isFocus() { Image(systemName: "sun.max.fill").font(.system(size: 10, weight: .semibold)) }
