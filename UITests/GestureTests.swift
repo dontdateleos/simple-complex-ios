@@ -57,7 +57,8 @@ final class GestureTests: XCTestCase {
         XCTAssertLessThan(first.frame.minY, last.frame.minY)
         let from = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let to = last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.1))
-        from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.6)
+        // Moving soon after it lifts. Held for about a second, the menu is opening and keeps the task.
+        from.press(forDuration: 0.5, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 1)
         let x = expectation(for: NSPredicate { _, _ in first.frame.minY > last.frame.minY }, evaluatedWith: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [x], timeout: 6), .completed, "it lands below the one it was dropped under. Menu open: \(app.buttons["Start the clock on this"].exists). \(first.frame) \(last.frame)")
     }
