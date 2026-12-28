@@ -927,7 +927,12 @@ struct TaskRow: View {
                     TextField("Task", text: $task.title, axis: .vertical)
                         .focused($typing)
                         .foregroundStyle(task.done ? Color.mute : Color.ink)
-                        .onSubmit { typing = false }
+                        // A field that wraps takes Return as a new line, so finish here instead.
+                        .onChange(of: task.title) { _, t in
+                            guard t.contains(where: \.isNewline) else { return }
+                            task.title = t.split(whereSeparator: \.isNewline).joined(separator: " ")
+                            typing = false
+                        }
                         .onAppear { typing = true }
                         .onChange(of: typing) { _, on in if !on { editing = false; try? ctx.save() } }
                 } else {
