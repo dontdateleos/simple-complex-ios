@@ -110,6 +110,7 @@ private struct ModeEditor: View {
     let delete: () -> Void
     @State private var showColours = false
     @Environment(\.modelContext) private var ctx
+    @Environment(\.colorScheme) private var scheme
     @Query(sort: \Project.order) private var allProjects: [Project]
 
     private var projects: [Project] { allProjects.filter { $0.modeID == mode.id } }
@@ -187,7 +188,11 @@ private struct ModeEditor: View {
     }
 
     // Form rows ignore the Section tint for plain buttons, so labels use this directly.
-    private var accent: Color { Palette.isLight(mode.colorHex) ? Color.ink : Color(hex: mode.colorHex) }
+    // In dark mode a dark colour (Work's grey, Build's blue) is lifted toward white, or it disappears on the dark rows.
+    private var accent: Color {
+        if Palette.isLight(mode.colorHex) { return Color.ink }
+        return scheme == .dark ? Color(hex: mode.colorHex).mix(with: .white, by: 0.45) : Color(hex: mode.colorHex)
+    }
 
     private func timeBinding(_ i: Int) -> Binding<Date> {
         Binding {

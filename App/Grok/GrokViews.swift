@@ -179,7 +179,8 @@ struct SuggestionCard: View {
             if s.sender != "Grok" {
                 Text(s.sender).font(.footnote.weight(.semibold)).foregroundStyle(Color.mute).padding(.horizontal, 6)
             }
-            if s.type == "week_review" { WeekReviewCard(s: s) { decide(s, add: $0) } }
+            // The week's review folds to its headline too; Read opens the bars, what slipped and the change.
+            if s.type == "week_review" && expanded { WeekReviewCard(s: s) { decide(s, add: $0) } }
             else if expanded { card(s) } else { line(s) }
         }
     }
@@ -202,7 +203,10 @@ struct SuggestionCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(s.sender) suggests: \(link.describe(s, ctx))")
             .accessibilityHint("Shows the detail")
-            Button(s.actionLabel) { decide(s, add: true) }
+            // Folded, the review's button only opens it: its change shouldn't be applied unseen.
+            Button(s.type == "week_review" ? "Read" : s.actionLabel) {
+                if s.type == "week_review" { withAnimation(.snappy) { expanded = true } } else { decide(s, add: true) }
+            }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14).frame(minHeight: 34)
                 .background(s.isDestructive ? Color(hex: "#B3261E") : Color.ink, in: Capsule())

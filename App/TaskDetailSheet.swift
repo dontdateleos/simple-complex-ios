@@ -126,7 +126,8 @@ struct TaskDetailSheet: View {
                     } else {
                         RoughCircle().fill(tint).frame(width: 10, height: 10)
                             .overlay(RoughCircle().stroke(Color.mute.opacity(0.5), lineWidth: 1))
-                        Text(mode?.name ?? "Mode")
+                        // On something that repeats, "Off only" pairs with "Every mode", and can't be read as a switch that's off.
+                        Text(mode.map { task.repeats ? "\($0.name) only" : $0.name } ?? "Mode")
                     }
                 }
                 .modifier(ChipStyle())

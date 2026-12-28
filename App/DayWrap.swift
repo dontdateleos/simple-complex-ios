@@ -157,7 +157,8 @@ struct WrapSheet: View {
                     }
                     .padding(.vertical, 6)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                    // No inset of its own: the date lines up with "Today", the tiles with the cards below.
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 }
 
                 if !stale.isEmpty {
