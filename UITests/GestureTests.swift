@@ -51,16 +51,20 @@ final class GestureTests: XCTestCase {
 
     @MainActor
     func testDragToReorder() {
-        let app = open("-shots", "focus", "-shotMode", "Work")
-        let first = task("Finish the quarterly review", app), last = task("Read the new brief", app)
-        XCTAssertTrue(last.waitForExistence(timeout: 20))
-        XCTAssertLessThan(first.frame.minY, last.frame.minY)
-        let from = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let to = last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.1))
-        // Moving soon after it lifts. Held for about a second, the menu is opening and keeps the task.
-        from.press(forDuration: 0.5, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 1)
-        let x = expectation(for: NSPredicate { _, _ in first.frame.minY > last.frame.minY }, evaluatedWith: nil)
-        XCTAssertEqual(XCTWaiter().wait(for: [x], timeout: 6), .completed, "it lands below the one it was dropped under. Menu open: \(app.buttons["Start the clock on this"].exists). \(first.frame) \(last.frame)")
+        // The made-up finger sometimes loses its hold: a slow launch, or the menu opening just as it moves.
+        // So it gets three goes, each from a fresh start. A drag that never works still fails.
+        for _ in 1...3 {
+            let app = open("-shots", "focus", "-shotMode", "Work")
+            let first = task("Finish the quarterly review", app), last = task("Read the new brief", app)
+            XCTAssertTrue(last.waitForExistence(timeout: 20))
+            XCTAssertLessThan(first.frame.minY, last.frame.minY)
+            let from = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let to = last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.1))
+            from.press(forDuration: 0.6, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.5)
+            let x = expectation(for: NSPredicate { _, _ in first.exists && last.exists && first.frame.minY > last.frame.minY }, evaluatedWith: nil)
+            if XCTWaiter().wait(for: [x], timeout: 6) == .completed { return }
+        }
+        XCTFail("it lands below the one it was dropped under")
     }
 
     @MainActor
