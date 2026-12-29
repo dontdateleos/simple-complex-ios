@@ -5,7 +5,8 @@ import SwiftData
 struct TaskCopy {
     private let id: UUID, modeID: UUID, projectID: UUID?, title: String, done: Bool, doneAt: Date?, createdAt: Date
     private let note: String, stepsJSON: String, repeatDays: String, ticksJSON: String, origin: String
-    private let isHabit: Bool, target: Int, focusDay: String, letGoAt: Date?, symbol: String
+    let isHabit: Bool
+    private let target: Int, focusDay: String, letGoAt: Date?, symbol: String
 
     init(_ t: TaskItem) {
         id = t.id; modeID = t.modeID; projectID = t.projectID; title = t.title; done = t.done; doneAt = t.doneAt

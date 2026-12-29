@@ -100,11 +100,15 @@ struct TaskDetailSheet: View {
         .presentationDragIndicator(.visible)
         .onDisappear {
             guard deleting else { save(); return }
-            // Once the sheet has gone, as it can't show a task that isn't there.
-            let copy = TaskCopy(task), ctx = ctx
-            withAnimation(.snappy) { ctx.delete(task) }
-            try? ctx.save()
-            app.show("Task deleted") { copy.bringBack(ctx) }
+            // Once the sheet has gone, as it can't show a task that isn't there. A beat later again: a delete made
+            // while the screen is still updating can leave the list underneath showing it.
+            let copy = TaskCopy(task), ctx = ctx, app = app, task = task
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(50))
+                withAnimation(.snappy) { ctx.delete(task) }
+                try? ctx.save()
+                app.show(copy.isHabit ? "Habit deleted" : "Task deleted") { copy.bringBack(ctx) }
+            }
         }
     }
 

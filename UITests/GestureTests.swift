@@ -112,7 +112,7 @@ final class GestureTests: XCTestCase {
         for _ in 1...4 where !delete.isHittable { app.swipeUp() }
         delete.tap()
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 6))
-        XCTAssertTrue(gone(line), "it was the only one")
+        XCTAssertTrue(gone(line), "It was the only one. On screen: \(app.buttons.allElementsBoundByIndex.map(\.label)) \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         app.buttons["Undo"].tap()
         XCTAssertTrue(line.waitForExistence(timeout: 6), "and back")
     }
