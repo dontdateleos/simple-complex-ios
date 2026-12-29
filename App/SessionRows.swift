@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// Everything a session holds, so a delete can be taken back.
+@MainActor
 struct SessionCopy {
     private let id: UUID, modeID: UUID, projectID: UUID?, start: Date, end: Date
 
@@ -16,7 +17,6 @@ struct SessionCopy {
     }
 
     /// Delete it, with Undo.
-    @MainActor
     static func delete(_ s: Session, _ ctx: ModelContext, _ app: AppModel) {
         let copy = SessionCopy(s)
         ctx.delete(s)
