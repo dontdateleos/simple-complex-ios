@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// Everything the app wants to ask or tell you, in one stack above the tasks: only one card shows, and the
-/// rest wait behind it. In order: wrapping up the day, "Was this Website?", Grok's suggestions, the week.
+/// rest wait behind it. In order: time to check, wrapping up the day, "Was this Website?", Grok's suggestions, the week.
 struct Deck: View {
     let mode: UUID?
     let openWrap: () -> Void
@@ -32,6 +32,7 @@ struct Deck: View {
 
     enum Card: Identifiable {
         case welcome
+        case unsure(Unsure)
         case wrap(Int)
         case ask(ProjectAsk)
         case grok(Suggestion)
@@ -40,6 +41,7 @@ struct Deck: View {
         var id: String {
             switch self {
             case .welcome: "welcome"
+            case .unsure(let u): "unsure-\(u.id)"
             case .wrap: "wrap"
             case .ask(let a): "ask-\(a.session.id)"
             case .grok(let s): "grok-\(s.id)"
@@ -51,6 +53,7 @@ struct Deck: View {
     private var cards: [Card] {
         var out: [Card] = []
         if app.runningSince == nil && !Clock.everStarted(ctx) { out.append(.welcome) }
+        out += app.unsure.filter { u in modes.contains { $0.id == u.mode } }.map(Card.unsure)
         if DayWrap.enabled && DayWrap.isEvening() {
             let tomorrow = DayWrap.tomorrowKey()
             let n = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay < tomorrow }.count
@@ -88,6 +91,7 @@ struct Deck: View {
             Stack(cards: all) { card in
                 switch card {
                 case .welcome: welcome
+                case .unsure(let u): UnsureCard(ask: u)
                 case .wrap(let n): line("\(n) left to sort today", button: "Wrap up", action: openWrap)
                 case .ask(let a): ProjectAskCard(ask: a) { withAnimation(.snappy) { _ = left.insert(a.session.id.uuidString) } }
                 case .grok(let s): SuggestionCard(s: s)

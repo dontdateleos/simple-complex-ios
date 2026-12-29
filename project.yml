@@ -64,6 +64,8 @@ targets:
         com.apple.developer.icloud-services:
           - CloudKit
         aps-environment: development
+        # "Still in Work?" and event reminders get through a Focus.
+        com.apple.developer.usernotifications.time-sensitive: true
     dependencies:
       - target: SimpleComplexWidgets
       - target: SimpleComplexWatch

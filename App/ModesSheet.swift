@@ -7,6 +7,7 @@ struct ModesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Mode.order) private var modes: [Mode]
     @State private var confirmDelete: Mode?
+    @State private var cloud = CloudStatus.shared
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -14,7 +15,7 @@ struct ModesSheet: View {
             ScrollViewReader { scroll in
             List {
                 Section {
-                    Text("Each mode gets its own colour, task list and projects. Switching mode moves the clock with you.")
+                    Text("Each mode gets its own colour, task list and projects. Tap a dot to look at one. Press play to move the clock there.")
                         .font(.subheadline).foregroundStyle(Color.mute)
                 }
                 ForEach(modes) { m in
@@ -38,10 +39,9 @@ struct ModesSheet: View {
                 BlockNudgeSection()
                 DayWrapSection()
                 Section {
-                    Label(FileManager.default.ubiquityIdentityToken == nil ? "Sign in to iCloud to back up" : "Backed up to iCloud",
-                          systemImage: FileManager.default.ubiquityIdentityToken == nil ? "icloud.slash" : "checkmark.icloud")
+                    Label(cloud.label, systemImage: cloud.symbol)
                 } footer: {
-                    Text("Modes, tasks, habits and your time history are kept in your private iCloud, so a new phone picks them up.")
+                    Text((cloud.signedIn ? cloud.problem.map { $0 + " " } ?? "" : "") + "Modes, tasks, habits and your time history are kept in your private iCloud, so a new phone picks them up.")
                 }
                 Section("Follow your iPhone Focus") {
                     Text("Settings → Focus → pick a Focus (e.g. Work) → Focus Filters → Add Filter → Dot Points → choose the mode. When that Focus turns on, by schedule, location or by hand, the app switches and starts the clock.")
@@ -174,6 +174,7 @@ private struct ModeEditor: View {
                 mode.rules = r
                 try? ctx.save()
                 Clock.markPastFired(ctx)
+                Task { await Nudges.requestPermission() }
             } label: { Label("Auto-switch time", systemImage: "clock").foregroundStyle(accent) }
 
             #if QUIET_APPS
@@ -185,7 +186,9 @@ private struct ModeEditor: View {
         } header: {
             Text(mode.name)
         } footer: {
-            if mode.targetMinutes == 0 { Text("With no target, the ring fills to your focus block.") }
+            let lines = [mode.targetMinutes == 0 ? "With no target, the ring fills to your focus block." : nil,
+                         mode.rules.isEmpty ? nil : "At its time, a notification offers the switch. With the app open, it switches by itself."].compactMap { $0 }
+            if !lines.isEmpty { Text(lines.joined(separator: " ")) }
         }
         // The mode's own colour for its buttons (ink for pale ones), never system blue.
         .tint(accent)
@@ -224,14 +227,19 @@ private struct ModeEditor: View {
 private struct ProjectRow: View {
     @Bindable var project: Project
     @Environment(\.modelContext) private var ctx
+    @State private var confirm = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             TextField("Project", text: $project.name)
             TextField("Goal (optional)", text: $project.goal).font(.subheadline).foregroundStyle(Color.mute)
         }
-        .swipeActions {
-            Button("Delete", role: .destructive) {
+        // It can't be taken back, so it asks, and a long swipe alone doesn't do it.
+        .swipeActions(allowsFullSwipe: false) {
+            Button("Delete") { confirm = true }.tint(.red)
+        }
+        .confirmationDialog("Delete \(project.name)?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Delete project", role: .destructive) {
                 let id = project.id
                 // Tasks in this project stay in the mode, just without a project.
                 if let ts = try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.projectID == id })) {
@@ -240,7 +248,11 @@ private struct ProjectRow: View {
                 Clock.forget(project: id, ctx)
                 ctx.delete(project)
                 try? ctx.save()
+                Clock.changed(ctx)
             }
+        } message: {
+            let t = Clock.projectTotal(project.id, ever: true, ctx)
+            Text((t >= 60 ? "Its \(fmt(t)) stays in the mode, but no longer counts as \(project.name). " : "") + "Its tasks stay in the mode.")
         }
     }
 }

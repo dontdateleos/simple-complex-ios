@@ -56,6 +56,7 @@ enum Nudges {
             guard await allowed() else { return }
             registerCategories(ctx)
             scheduleCalendar(ctx)
+            scheduleRules(ctx)
             scheduleBlock(ctx)
             scheduleStill(ctx)
             DayWrap.schedule(ctx)
@@ -95,6 +96,47 @@ enum Nudges {
             }
         }
     }
+
+    // MARK: Auto-switch times
+
+    /// A notification at each auto-switch time in the next two days, so it can switch with the app closed.
+    static func scheduleRules(_ ctx: ModelContext) {
+        let now = Date.now, cal = Calendar.current
+        // Read first: `ctx` isn't kept for later.
+        var list: [(mode: UUID, name: String, at: Date)] = []
+        for m in Store.modes(ctx) {
+            for r in m.rules {
+                for d in 0..<2 {
+                    guard let day = cal.date(byAdding: .day, value: d, to: now), r.applies(on: day),
+                          let at = cal.date(bySettingHour: r.hour, minute: r.minute, second: 0, of: day), at > now.addingTimeInterval(5) else { continue }
+                    // Already there, and it's today: nothing to switch.
+                    if d == 0 && Clock.isRunning && Clock.activeModeID == m.id { continue }
+                    list.append((m.id, m.name, at))
+                }
+            }
+        }
+        let wanted = list
+        let before = rulesTask
+        // One at a time, so an older plan can't put back what a newer one took out.
+        rulesTask = Task {
+            await before?.value
+            let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("rule.") }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            for w in wanted.sorted(by: { $0.at < $1.at }).prefix(16) {
+                let c = UNMutableNotificationContent()
+                c.title = "Time for \(w.name)"
+                c.body = "Switch to \(w.name) and start the clock?"
+                c.categoryIdentifier = "cal.\(w.mode.uuidString)"
+                c.interruptionLevel = .timeSensitive
+                c.userInfo = ["kind": "rule", "mode": w.mode.uuidString]
+                let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: w.at)
+                try? await center.add(UNNotificationRequest(identifier: "rule.\(w.mode.uuidString).\(Int(w.at.timeIntervalSince1970))", content: c,
+                                                            trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            }
+        }
+    }
+
+    private static var rulesTask: Task<Void, Never>?
 
     // MARK: End of block
 
@@ -171,7 +213,8 @@ enum Nudges {
             let end = Date(timeIntervalSince1970: info["end"] as? Double ?? Date.now.timeIntervalSince1970)
             Clock.settle(ctx)
             CalendarSwitch.apply(modeID: id, key: info["key"] as? String ?? "", start: start, end: end, ctx)
-        } else if kind == "block", action == "switch" {
+        } else if (kind == "block" && action == "switch")
+                    || (kind == "rule" && (action == "switch" || action == UNNotificationDefaultActionIdentifier)) {
             Clock.settle(ctx)
             Clock.start(id, ctx)
         }
@@ -185,6 +228,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         // Region monitoring wakes the app on arrival; the manager must exist to hear it.
         Places.shared.start()
+        CloudStatus.shared.start()
         WatchLink.shared.activate()
         return true
     }
@@ -204,6 +248,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        // With the app open, an auto-switch time switches by itself.
+        notification.request.content.userInfo["kind"] as? String == "rule" ? [] : [.banner, .sound]
     }
 }

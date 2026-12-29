@@ -21,7 +21,14 @@ struct CaptureSheet: View {
     @State private var note = ""
     /// Lines to add exactly as typed.
     @State private var asTyped: Set<String> = []
+    @State private var added = false
     @FocusState private var focused: Bool
+
+    /// What you typed and haven't added yet, so closing the sheet loses nothing.
+    private static var draft: String {
+        get { Store.defaults.string(forKey: "capture.draft") ?? "" }
+        set { Store.defaults.set(newValue, forKey: "capture.draft") }
+    }
 
     struct Draft: Identifiable {
         let id = UUID()
@@ -107,9 +114,17 @@ struct CaptureSheet: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } }
             }
         }
+        .onChange(of: text) { _, t in
+            #if DEBUG
+            if Shots.screen != nil { return }
+            #endif
+            if !added { Self.draft = t }
+        }
         .onAppear {
             mode = defaultMode ?? modes.first?.id
             project = defaultProject
+            // Closed without adding last time: it's still here.
+            if text.isEmpty { text = Self.draft }
             focused = true
             #if DEBUG
             if Shots.words {
@@ -201,8 +216,13 @@ struct CaptureSheet: View {
             let result = try await Sorter.sort(drafts.map(\.title), modes: catalog)
             // You kept typing: this sort is missing those lines, so leave the text as it is.
             guard text == before else { return }
+            // One back for each line sent, or there's no telling which is which.
+            guard result.count == drafts.count else {
+                note = "Couldn't sort that list cleanly. Nothing's changed: add them to one mode, or try again."
+                return
+            }
             preview = drafts.enumerated().map { i, d in
-                guard i < result.count, !d.tagged else { return d }
+                guard !d.tagged else { return d }
                 let r = result[i]
                 let m = modes.first { $0.name.lowercased() == r.mode.lowercased() }?.id ?? d.mode
                 let p = projects.first { $0.modeID == m && $0.name.lowercased() == r.project.lowercased() }?.id
@@ -232,6 +252,8 @@ struct CaptureSheet: View {
             ctx.insert(t)
         }
         try? ctx.save()
+        added = true
+        Self.draft = ""
         let names = Array(Set(items.map { name($0.mode) })).sorted()
         app.show("Added \(items.count) task\(items.count == 1 ? "" : "s") to \(names.joined(separator: ", "))")
         dismiss()

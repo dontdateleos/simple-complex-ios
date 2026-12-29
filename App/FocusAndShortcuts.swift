@@ -34,11 +34,16 @@ struct SimpleComplexShortcuts: AppShortcutsProvider {
                               "Switch \(.applicationName) to \(\.$mode)"],
                     shortTitle: "Start mode",
                     systemImageName: "circle.fill")
-        AppShortcut(intent: ToggleClockIntent(),
+        AppShortcut(intent: PauseClockIntent(),
                     phrases: ["Pause \(.applicationName)",
-                              "Start the \(.applicationName) clock"],
-                    shortTitle: "Start or pause",
-                    systemImageName: "playpause.fill")
+                              "Pause the \(.applicationName) clock"],
+                    shortTitle: "Pause",
+                    systemImageName: "pause.fill")
+        AppShortcut(intent: StartClockIntent(),
+                    phrases: ["Start the \(.applicationName) clock",
+                              "Resume the \(.applicationName) clock"],
+                    shortTitle: "Start",
+                    systemImageName: "play.fill")
         AppShortcut(intent: AddTaskIntent(),
                     phrases: ["Add a task to \(.applicationName)",
                               "Capture in \(.applicationName)"],

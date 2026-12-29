@@ -16,6 +16,8 @@ struct TimeSheet: View {
     @State private var editing: TimeEditTarget?
     @State private var showYear = false
     @State private var showExport = false
+    /// The past day being fixed.
+    @State private var openDay: PastDay?
 
     private let refresh = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
@@ -45,6 +47,11 @@ struct TimeSheet: View {
         .sheet(item: $editing) { TimeEditSheet(target: $0) { tick += 1 } }
         .sheet(isPresented: $showYear) { YearSheet() }
         .sheet(isPresented: $showExport) { ExportSheet() }
+        .sheet(item: $openDay) { DaySheet(day: $0.start) }
+        #if DEBUG
+        .onAppear { if Shots.screen == "day" { openDay = PastDay(start: Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: .now))!) } }
+        #endif
+        .overlay(alignment: .bottom) { ToastBar() }
     }
 
     private func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
@@ -109,17 +116,14 @@ struct TimeSheet: View {
             // Five labels across the strip: past this they'd break in two.
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
 
-            // Forgot the clock? One row for every untracked stretch: Fill opens the first, and once it's
-            // filled the row moves on to the next. A single gap still says when it was.
-            if let g = gaps.first {
+            // Forgot the clock? A row for each untracked stretch, so lunch can stay empty and the one after it be filled.
+            ForEach(gaps.prefix(4)) { g in
                 Button { editing = .gap(g) } label: {
                     HStack(spacing: 10) {
                         Stripes().frame(width: 22, height: 14).clipShape(RoundedRectangle(cornerRadius: 4))
-                        Text(gaps.count == 1
-                             ? "Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))"
-                             : "\(gaps.count) gaps not tracked")
+                        Text("Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))")
                             .foregroundStyle(Color.ink)
-                        Text("· \(fmt(gaps.reduce(0) { $0 + $1.duration }))").foregroundStyle(Color.mute)
+                        Text("· \(fmt(g.duration))").foregroundStyle(Color.mute)
                         Spacer()
                         Text("Fill").fontWeight(.semibold).foregroundStyle(Color.ink)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
@@ -130,7 +134,6 @@ struct TimeSheet: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
-                .accessibilityHint(gaps.count > 1 ? "Fills the first, starting \(g.start.formatted(date: .omitted, time: .shortened))" : "")
             }
 
             VStack(spacing: 14) {
@@ -170,50 +173,9 @@ struct TimeSheet: View {
             }
             .padding(.vertical, 20)
 
-            DisclosureGroup("Today's sessions (\(spans.count))") {
-                ForEach(spans.reversed()) { s in
-                    Button { edit(s, among: spans) } label: {
-                    HStack(spacing: 12) {
-                        RoughCircle().fill(color(s.modeID)).frame(width: 10, height: 10)
-                        Text(name(s.modeID) + (projects.first { $0.id == s.projectID }.map { " · \($0.name)" } ?? "")).lineLimit(1)
-                        Spacer()
-                        Text("\(s.start.formatted(date: .omitted, time: .shortened))–\(s.live && s.id == spans.last?.id ? "now" : s.end.formatted(date: .omitted, time: .shortened)) · \(fmt(s.duration))")
-                            .font(.subheadline).foregroundStyle(Color.mute).monospacedDigit()
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
-                    }
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.ink)
-                    .accessibilityHint("Change its times or mode")
-                    .contextMenu { if !s.live { Button("Delete session", role: .destructive) { delete(s.id) } } }
-                }
-            }
-            .tint(Color.mute)
+            DisclosureGroup(spans.isEmpty ? "Add time to today" : "Today's sessions (\(spans.count))") { SessionRows(day: .now) }
+                .tint(Color.mute)
         }
-    }
-
-    /// Open a session to move its ends, between its neighbours. The running one only moves its start.
-    private func edit(_ s: Span, among spans: [Span]) {
-        let sorted = spans.sorted { $0.start < $1.start }
-        guard let i = sorted.firstIndex(where: { $0.id == s.id }) else { return }
-        let lower = i > 0 ? sorted[i - 1].end : Calendar.current.startOfDay(for: s.start)
-        // The running stretch moves as one, even when it has changed project partway.
-        if s.live, let first = sorted.firstIndex(where: \.live) {
-            let day = Calendar.current.startOfDay(for: s.start)
-            // Started before midnight: today's list only shows the part since, so use the real start.
-            if let since = Clock.runningSince, since < day {
-                let before = sessions.map(\.end).filter { $0 <= since }.max() ?? .distantPast
-                editing = .live(since: since, lower: max(before, Calendar.current.startOfDay(for: since)))
-            } else {
-                editing = .live(since: sorted[first].start, lower: first > 0 ? sorted[first - 1].end : day)
-            }
-            return
-        }
-        let upper = i + 1 < sorted.count ? sorted[i + 1].start : min(.now, Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: s.start))!)
-        guard let saved = sessions.first(where: { $0.id == s.id }) else { return }
-        editing = .session(saved, lower: lower, upper: upper)
     }
 
     // MARK: Let go
@@ -242,10 +204,6 @@ struct TimeSheet: View {
             .tint(Color.mute)
             .padding(.top, 24)
         }
-    }
-
-    private func delete(_ id: UUID) {
-        if let s = sessions.first(where: { $0.id == id }) { ctx.delete(s); try? ctx.save(); Clock.changed(ctx); tick += 1 }
     }
 
     // MARK: Week
@@ -342,12 +300,18 @@ struct TimeSheet: View {
                 let total = sp.reduce(0) { $0 + $1.duration }
                 let byMode = sp.reduce(into: [UUID: TimeInterval]()) { $0[$1.modeID, default: 0] += $1.duration }
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(label(d)).font(.headline)
+                    Button { openDay = PastDay(start: d) } label: {
+                    HStack(spacing: 8) {
+                        Text(label(d)).font(.headline).foregroundStyle(Color.ink)
                         Spacer()
                         Text([total >= 60 ? fmt(total) : nil, dn.isEmpty ? nil : "\(dn.count) cleared"].compactMap { $0 }.joined(separator: " · "))
                             .foregroundStyle(Color.mute).monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
                     }
+                    .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the day, to fix its times")
                     if !sp.isEmpty {
                         DayStrip(spans: sp, day: d, color: { shade($0, among: sp) }, height: 18, showNow: false)
                         FlowRow(items: byMode.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }) { k, v in

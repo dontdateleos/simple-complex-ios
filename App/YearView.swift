@@ -141,21 +141,20 @@ struct YearData {
         let rest = Store.restIDs(modes)
         var perDay = Array(repeating: [UUID: TimeInterval](), count: count)
         let sessions = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.end > start }))) ?? []
-        for s in sessions {
-            guard let i = cal.ordinality(of: .day, in: .year, for: s.start), i >= 1, i <= count,
-                  cal.component(.year, from: s.start) == d.year else { continue }
-            perDay[i - 1][s.modeID, default: 0] += s.end.timeIntervalSince(s.start)
-            if !rest.contains(s.modeID) { d.on += s.end.timeIntervalSince(s.start) }
-        }
-        if let since = Clock.runningSince, let m = Clock.activeModeID, today >= 1 {
+        var spans = sessions.map { Span(id: $0.id, modeID: $0.modeID, start: $0.start, end: $0.end, live: false) }
+        if let since = Clock.runningSince, let m = Clock.activeModeID {
             // The running stretch, a part for each day it covers.
             var a = max(since, start)
             while a < .now, let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: a)) {
-                let b = min(next, .now)
-                if let i = cal.ordinality(of: .day, in: .year, for: a), i <= count { perDay[i - 1][m, default: 0] += b.timeIntervalSince(a) }
-                if !rest.contains(m) { d.on += b.timeIntervalSince(a) }
+                spans.append(Span(id: UUID(), modeID: m, start: a, end: min(next, .now), live: true))
                 a = next
             }
+        }
+        for s in Span.flat(spans) {
+            guard let i = cal.ordinality(of: .day, in: .year, for: s.start), i >= 1, i <= count,
+                  cal.component(.year, from: s.start) == d.year else { continue }
+            perDay[i - 1][s.modeID, default: 0] += s.duration
+            if !rest.contains(s.modeID) { d.on += s.duration }
         }
         d.days = perDay.map { day in day.filter { $0.value >= 60 }.max { $0.value < $1.value }?.key }
         d.future = max(count - today, 0)

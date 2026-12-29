@@ -139,6 +139,8 @@ struct Suggestion: Decodable, Identifiable, Hashable {
 
     /// Suggestions that remove something get a warning-coloured button.
     var isDestructive: Bool { type == "remove_mode" || type == "drop_task" }
+    /// Deletes a mode, itself or as a review's change: that asks first, as it does by hand.
+    var removesMode: Bool { type == "remove_mode" || inner?.type == "remove_mode" }
 
     /// The yes button's word.
     var actionLabel: String {
@@ -278,9 +280,13 @@ final class GrokLink {
         }
     }
 
+    /// Takes back the suggestion just applied, when it can be.
+    private(set) var undo: (() -> Void)?
+
     /// Add: apply it on the phone, then mark it added. Let go: just mark it.
     func decide(_ s: Suggestion, add: Bool, _ ctx: ModelContext) async -> String? {
         guard decided[s.id] == nil else { return nil }
+        undo = nil
         var message: String?
         if add {
             do { message = try apply(s, ctx) } catch { return error.localizedDescription }
@@ -425,6 +431,8 @@ final class GrokLink {
             return items.count == 1 ? "Added to \(m.name)" : "Added \(items.count) tasks to \(m.name)"
         case "drop_task":
             guard let t = task(p.task_id, ctx) else { throw gone }
+            let copy = TaskCopy(t)
+            undo = { copy.bringBack(ctx) }
             ctx.delete(t)
             try? ctx.save()
             return "Dropped"

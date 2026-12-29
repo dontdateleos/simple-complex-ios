@@ -62,26 +62,32 @@ struct ModeWidgetView: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Button(intent: ToggleClockIntent()) {
-                    ZStack {
-                        if let c = entry.current {
-                            RoughCircle(seed: c.id.seed, line: 0).rotation(.degrees(-90)).stroke(on.opacity(0.25), lineWidth: 2.5)
-                            RoughCircle(seed: c.id.seed, line: 0).trim(from: 0, to: c.progress)
-                                .stroke(on, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                        }
-                        Image(systemName: entry.runningSince == nil ? "play" : "pause.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 32, height: 32)
-                            .background(on.opacity(0.18), in: RoughCircle())
-                    }
-                    .frame(width: 42, height: 42)
+                // It does what it shows, however old the picture is.
+                Group {
+                    if entry.runningSince == nil { Button(intent: StartClockIntent()) { playPause(on) } }
+                    else { Button(intent: PauseClockIntent()) { playPause(on) } }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(entry.runningSince == nil ? "Start" : "Pause")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func playPause(_ on: Color) -> some View {
+        ZStack {
+            if let c = entry.current {
+                RoughCircle(seed: c.id.seed, line: 0).rotation(.degrees(-90)).stroke(on.opacity(0.25), lineWidth: 2.5)
+                RoughCircle(seed: c.id.seed, line: 0).trim(from: 0, to: c.progress)
+                    .stroke(on, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            Image(systemName: entry.runningSince == nil ? "play" : "pause.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 32, height: 32)
+                .background(on.opacity(0.18), in: RoughCircle())
+        }
+        .frame(width: 42, height: 42)
     }
 
     private func tile(_ m: ModeSnapshot, on: Color) -> some View {
@@ -127,7 +133,7 @@ struct PauseButton: View {
     let on: Color
 
     var body: some View {
-        Button(intent: ToggleClockIntent()) {
+        Button(intent: PauseClockIntent()) {
             ZStack {
                 BlockRing(state: state, color: on)
                 Image(systemName: "pause.fill").font(.system(size: 14))

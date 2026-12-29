@@ -5,7 +5,7 @@ import SwiftData
 /// Screenshot mode, Debug builds only. Launching with `-shots <screen>` replaces the data with a
 /// made-up day and opens one screen, so `.github/workflows/shots.yml` can photograph the app on a
 /// simulator. Screens: focus, time, capture, modes, detail (opens the Evening skincare routine),
-/// habit (opens the Water habit), export, swipe (a row pulled left), undo (a task just deleted). Options: `-shotMode <mode name>` picks the mode
+/// habit (opens the Water habit), export, day (yesterday, opened to fix), add (adding time by hand), swipe (a row pulled left), undo (a task just deleted). Options: `-shotMode <mode name>` picks the mode
 /// on show, `-shotRunning <minutes>` leaves the clock running for that long.
 @MainActor
 enum Shots {
@@ -179,6 +179,13 @@ enum Shots {
                 at += minutes
             }
         }
+        // `-shotUnsure 1`: the clock stopped at the last tap, and the app asks about the time since.
+        defer {
+            if arg("-shotUnsure") == "1" {
+                let p = Unsure.Piece(project: nil, start: now.addingTimeInterval(-4 * 3600), end: now.addingTimeInterval(-1200))
+                Clock.unsure = [Unsure(mode: work.id, pieces: [p], counted: false)]
+            }
+        }
         if arg("-shotAsk") == "1" {
             ctx.insert(Session(modeID: build.id, start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-300)))
         }
@@ -231,6 +238,7 @@ enum Shots {
         let wanted = (arg("-shotMode") ?? "Build").lowercased()
         Clock.activeModeID = (modes.first { $0.name.lowercased() == wanted } ?? build).id
         Store.defaults.removeObject(forKey: "projectMarks")
+        Clock.unsure = []
         Clock.runningSince = nil
         if arg("-shotSplit") == "1" {
             // Through the real clock: Website 30m then Newsletter 20m in one stint, then a second stint that

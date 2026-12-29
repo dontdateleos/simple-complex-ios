@@ -55,15 +55,46 @@ struct StartModeIntent: LiveActivityIntent {
     }
 }
 
+/// "Start the Dot Points clock". Never pauses it.
+struct StartClockIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Start the clock"
+    static var description = IntentDescription("Starts the clock in the mode it was last in. If it's running, it carries on.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let ctx = ModelContext(Store.container)
+        Clock.settle(ctx)
+        let was = Clock.isRunning
+        if was { Clock.touch(); Clock.changed(ctx) } else { Clock.toggle(ctx) }
+        let name = Store.mode(Clock.activeModeID, ctx)?.name ?? "The clock"
+        return .result(dialog: was ? "\(name) is already running." : "\(name) started.")
+    }
+}
+
+/// "Pause Dot Points". Never starts it.
+struct PauseClockIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Pause the clock"
+    static var description = IntentDescription("Pauses the clock. If it's already paused, nothing changes.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let ctx = ModelContext(Store.container)
+        let was = Clock.isRunning ? Clock.activeModeID : nil
+        Clock.settle(ctx, stopping: true)
+        Clock.stop(ctx)
+        guard let was else { return .result(dialog: "The clock was already paused.") }
+        return .result(dialog: "\(Store.mode(was, ctx)?.name ?? "The clock") paused. \(fmt(Clock.totals(on: .now, ctx)[was] ?? 0)) today.")
+    }
+}
+
+/// Kept for shortcuts made before Start and Pause were separate.
 struct ToggleClockIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Start or pause the clock"
     static var description = IntentDescription("Starts the clock in the current mode, or pauses it.")
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        let ctx = ModelContext(Store.container)
-        // A forgotten clock that just stopped at your last touch is what Pause was for; don't start it again.
-        if !Clock.settle(ctx) { Clock.toggle(ctx) }
+        Clock.flip(ModelContext(Store.container))
         return .result()
     }
 }
@@ -78,8 +109,8 @@ struct SetClockIntent: SetValueIntent, LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         let ctx = ModelContext(Store.container)
-        Clock.settle(ctx)
-        if value != Clock.isRunning { Clock.toggle(ctx) }
+        Clock.settle(ctx, stopping: !value)
+        if value != Clock.isRunning { value ? Clock.toggle(ctx) : Clock.stop(ctx) }
         return .result()
     }
 }

@@ -7,6 +7,9 @@ enum Store {
 
     static let cloudContainer = "iCloud.com.jordandf.simplecomplex"
 
+    /// Whether the store opened with iCloud behind it, rather than falling back to this phone only.
+    nonisolated(unsafe) private(set) static var syncs = false
+
     /// The app keeps the store in iCloud (private database), so a new phone picks everything up.
     /// The widget opens the same file without syncing; the app sends its changes up next time it runs.
     static let container: ModelContainer = {
@@ -18,7 +21,10 @@ enum Store {
         }
         configs.append(ModelConfiguration(schema: schema, groupContainer: .identifier(appGroup), cloudKitDatabase: .none))
         for config in configs {
-            if let c = try? ModelContainer(for: schema, configurations: config) { return c }
+            if let c = try? ModelContainer(for: schema, configurations: config) {
+                syncs = !isExtension && configs.count == 2 && config.cloudKitContainerIdentifier != nil
+                return c
+            }
         }
         // Fall back to a local store rather than crash if the group container is unavailable.
         return try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none))

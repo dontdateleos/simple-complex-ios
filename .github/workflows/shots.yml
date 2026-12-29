@@ -116,6 +116,9 @@ jobs:
           shot 33-picked   -shots focus -shotMode Build -shotRunning 42 -shotProject Website -shotFilter Website
           shot 36-pull     -shots focus -shotMode Build -shotPull 1
           shot n-undo     -shots undo -shotMode Build
+          shot n-unsure   -shots focus -shotMode Work -shotUnsure 1
+          shot n-day      -shots day -shotMode Build
+          shot n-add      -shots add -shotMode Build
           shot n-swipe    -shots swipe -shotMode Build
           shot n-welcome  -shots focus -shotMode Build -shotWelcome 1
           shot n-export   -shots export -shotMode Build
@@ -134,6 +137,8 @@ jobs:
           shot n-xl-wrap    -shots wrap -shotMode Build -shotEvening 1
           shot n-xl-export  -shots export -shotMode Build
           shot n-xl-habit   -shots habit -shotMode Build
+          shot n-xl-unsure  -shots focus -shotMode Work -shotUnsure 1
+          shot n-xl-add     -shots add -shotMode Build
           xcrun simctl ui "$UDID" content_size large
           shot 23-sideways -shots focus -shotMode Build -shotRunning 42 -shotSideways 1
           shot 24-sideways -shots focus -shotMode Admin -shotRunning 12 -shotSideways 1

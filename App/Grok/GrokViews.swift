@@ -173,6 +173,7 @@ struct SuggestionCard: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var type
     @State private var expanded = false
+    @State private var confirm = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -183,6 +184,11 @@ struct SuggestionCard: View {
             // The week's review folds to its headline too; Read opens the bars, what slipped and the change.
             if s.type == "week_review" && expanded { WeekReviewCard(s: s) { decide(s, add: $0) } }
             else if expanded { card(s) } else { line(s) }
+        }
+        .confirmationDialog("\(link.describe(s.inner ?? s, ctx))?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Delete mode and its tasks", role: .destructive) { decide(s, add: true, sure: true) }
+        } message: {
+            Text("Past time stays in your history.")
         }
     }
 
@@ -205,14 +211,14 @@ struct SuggestionCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(s.sender) suggests: \(link.describe(s, ctx))")
             .accessibilityHint("Shows the detail")
-            // Folded, the review's button only opens it: its change shouldn't be applied unseen.
-            Button(s.type == "week_review" ? "Read" : s.actionLabel) {
-                if s.type == "week_review" { withAnimation(.snappy) { expanded = true } } else { decide(s, add: true) }
+            // Folded, the review's button only opens it, and so does one that deletes: neither should happen unseen.
+            Button(s.type == "week_review" ? "Read" : s.isDestructive ? "See" : s.actionLabel) {
+                if s.type == "week_review" || s.isDestructive { withAnimation(.snappy) { expanded = true } } else { decide(s, add: true) }
             }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14).frame(minHeight: 34)
-                .background(s.isDestructive ? Color(hex: "#B3261E") : Color.ink, in: Capsule())
-                .foregroundStyle(s.isDestructive ? .white : Color.paper)
+                .background(Color.ink, in: Capsule())
+                .foregroundStyle(Color.paper)
                 .buttonStyle(.plain)
         }
         .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
@@ -266,9 +272,10 @@ struct SuggestionCard: View {
         .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func decide(_ s: Suggestion, add: Bool) {
+    private func decide(_ s: Suggestion, add: Bool, sure: Bool = false) {
+        if add && s.removesMode && !sure { confirm = true; return }
         Task {
-            if let msg = await link.decide(s, add: add, ctx) { app.show(msg) }
+            if let msg = await link.decide(s, add: add, ctx) { app.show(msg, undo: link.undo) }
             app.refresh()
         }
     }

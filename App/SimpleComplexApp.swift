@@ -32,6 +32,8 @@ final class AppModel {
     var block: Int = Clock.blockMinutes
     /// The project the running clock counts toward.
     var projectID: UUID? = Clock.projectID
+    /// Stretches that ran with nobody touching the clock, waiting for a yes or no.
+    var unsure: [Unsure] = Clock.unsure
     var toast: Toast?
     /// The task whose Move and Delete are showing. Only one row is open at a time.
     var openRow: UUID?
@@ -50,6 +52,7 @@ final class AppModel {
         runningSince = Clock.runningSince
         block = Clock.blockMinutes
         projectID = Clock.projectID
+        if unsure != Clock.unsure { unsure = Clock.unsure }
     }
 
     /// The mode colour, sinking a little toward ink after the day ends.

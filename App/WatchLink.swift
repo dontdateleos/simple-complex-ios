@@ -19,6 +19,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
             let ctx = ModelContext(Store.container)
             Nudges.scheduleBlock(ctx)
             Nudges.scheduleStill(ctx)
+            Nudges.scheduleRules(ctx)
             #if QUIET_APPS
             QuietApps.apply()
             #endif
@@ -58,8 +59,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
         if let last = Clock.changedAt, at < last.addingTimeInterval(-2) { return }
         // Counted from the tap, so a second tap waiting behind this one still goes through.
         defer { Clock.changedAt = at }
-        let stopped = Clock.settle(ctx, now: at)
-        Clock.lastActive = max(Clock.lastActive ?? at, at)
+        if cmd == "toggle" { Clock.flip(ctx, at: at); return } // A watch app from before Start and Pause were separate.
+        Clock.settle(ctx, now: at, stopping: cmd == "pause")
+        defer { Clock.lastActive = max(Clock.lastActive ?? at, at) }
         switch cmd {
         case "start":
             guard let id, Store.mode(id, ctx) != nil else { return }
@@ -67,11 +69,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
             let from = Clock.isRunning ? at : max(at, min(Clock.lastSessionEnd(ctx) ?? at, .now))
             Clock.start(id, ctx, from: from)
         case "pause":
-            guard Clock.isRunning else { return }
-            Clock.pause(ctx, at: at)
-        case "toggle":
-            // A watch app from before Start and Pause were separate.
-            if !stopped { Clock.toggle(ctx) }
+            Clock.stop(ctx, at: at)
         default: return
         }
     }

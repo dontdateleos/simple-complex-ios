@@ -112,7 +112,10 @@ struct ExportSheet: View {
         let from = period.start()
         let names = Dictionary(modes.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         let inside = Dictionary(projects.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let rows = sessions.filter { $0.start >= from && (mode == nil || $0.modeID == mode) }
+        // Hours logged by two phones at once are counted once, as everywhere else.
+        let spans = Span.flat(sessions.filter { $0.start >= from }
+            .map { Span(id: $0.id, modeID: $0.modeID, start: $0.start, end: $0.end, live: false, projectID: $0.projectID) })
+        let rows = spans.filter { mode == nil || $0.modeID == mode }
             .map { TimeExport.Row(start: $0.start, end: $0.end, mode: names[$0.modeID] ?? "Deleted mode", project: $0.projectID.flatMap { inside[$0] } ?? "") }
         count = rows.count
         csv = TimeExport.csv(rows)

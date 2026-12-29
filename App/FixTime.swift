@@ -7,6 +7,8 @@ enum FixTime {
     struct Gap: Identifiable, Hashable {
         let start: Date
         let end: Date
+        /// Adding time by hand: the part to start with, when the free stretch is long.
+        var pick: DateInterval? = nil
         var id: Date { start }
         var duration: TimeInterval { end.timeIntervalSince(start) }
     }
@@ -15,13 +17,38 @@ enum FixTime {
     static func gaps(_ spans: [Span], now: Date = .now) -> [Gap] {
         let sorted = spans.sorted { $0.start < $1.start }
         var out: [Gap] = []
-        for (a, b) in zip(sorted, sorted.dropFirst()) where b.start.timeIntervalSince(a.end) >= 600 {
-            out.append(Gap(start: a.end, end: b.start))
+        guard var end = sorted.first?.end else { return [] }
+        for s in sorted.dropFirst() {
+            if s.start.timeIntervalSince(end) >= 600 { out.append(Gap(start: end, end: s.start)) }
+            end = max(end, s.end)
         }
-        if let last = sorted.last, !last.live, now.timeIntervalSince(last.end) >= 600, now.timeIntervalSince(last.end) <= 6 * 3600 {
-            out.append(Gap(start: last.end, end: now))
+        if !sorted.contains(where: \.live), now.timeIntervalSince(end) >= 600, now.timeIntervalSince(end) <= 6 * 3600 {
+            out.append(Gap(start: end, end: now))
         }
         return out
+    }
+
+    /// Every stretch of the day with nothing in it, for adding time by hand: from midnight to midnight, or now.
+    static func free(_ spans: [Span], on day: Date, now: Date = .now) -> [Gap] {
+        let cal = Calendar.current
+        let from = cal.startOfDay(for: day)
+        let to = min(cal.date(byAdding: .day, value: 1, to: from)!, now)
+        var out: [Gap] = []
+        var at = from
+        for s in spans.sorted(by: { $0.start < $1.start }) + [Span(id: UUID(), modeID: UUID(), start: to, end: to, live: false)] {
+            if s.start.timeIntervalSince(at) >= 300 { out.append(Gap(start: at, end: s.start, pick: pick(at, s.start, from: from, to: to))) }
+            at = max(at, s.end)
+        }
+        return out
+    }
+
+    /// An hour next to what's already there. On an empty day, 9 to 10.
+    private static func pick(_ a: Date, _ b: Date, from: Date, to: Date) -> DateInterval {
+        guard b.timeIntervalSince(a) > 2 * 3600 else { return DateInterval(start: a, end: b) }
+        if a == from && b == to, let nine = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: from), nine.addingTimeInterval(3600) <= b {
+            return DateInterval(start: nine, duration: 3600)
+        }
+        return a == from ? DateInterval(start: b.addingTimeInterval(-3600), end: b) : DateInterval(start: a, duration: 3600)
     }
 
     static func snap(_ d: Date) -> Date {
@@ -68,14 +95,16 @@ struct TimeEditSheet: View {
     }
     private var isLive: Bool { if case .live = target { true } else { false } }
     private var isGap: Bool { if case .gap = target { true } else { false } }
+    private var isAdding: Bool { if case .gap(let g) = target { g.pick != nil } else { false } }
 
     var body: some View {
         let length = end.timeIntervalSince(start)
         let name = modes.first { $0.id == mode }?.name ?? "a mode"
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(isGap ? "Fill the gap" : isLive ? "When did this start?" : "Edit session")
+                    Text(isAdding ? "Add time" : isGap ? "Fill the gap" : isLive ? "When did this start?" : "Edit session")
                         .font(.footnote.weight(.semibold)).foregroundStyle(Color.mute).textCase(.uppercase)
                     Text("\(start.formatted(date: .omitted, time: .shortened)) – \(isLive ? "now" : end.formatted(date: .omitted, time: .shortened))")
                         .font(.system(size: 32, weight: .bold)).monospacedDigit()
@@ -86,6 +115,15 @@ struct TimeEditSheet: View {
                 RangeHandles(lower: bounds.0, upper: bounds.1, start: $start, end: $end, fixedEnd: isLive,
                              tint: Color(hex: modes.first { $0.id == mode }?.colorHex ?? "#9A958D"))
                     .padding(.vertical, 6)
+
+                // To the minute, for when a drag isn't fine enough.
+                Beside(spacing: 14) {
+                    DatePicker("Start", selection: $start, in: bounds.0...max(bounds.0, end.addingTimeInterval(-60)), displayedComponents: .hourAndMinute)
+                    if !isLive {
+                        DatePicker("End", selection: $end, in: start.addingTimeInterval(60)...max(start.addingTimeInterval(60), bounds.1), displayedComponents: .hourAndMinute)
+                    }
+                }
+                .font(.subheadline).foregroundStyle(Color.mute)
 
                 if !isLive {
                     FlowLayout(spacing: 8) {
@@ -138,13 +176,13 @@ struct TimeEditSheet: View {
 
                 if case .session(let s, _, _) = target {
                     Button("Delete session", role: .destructive) {
-                        ctx.delete(s); try? ctx.save(); Clock.changed(ctx); onDone(); dismiss()
+                        SessionCopy.delete(s, ctx, app); onDone(); dismiss()
                     }
                     .frame(maxWidth: .infinity)
                 }
-                Spacer()
             }
             .padding(22)
+            }
             .background(Color.paper)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() } } }
             .tint(Color.ink)
@@ -156,7 +194,7 @@ struct TimeEditSheet: View {
     private func load() {
         switch target {
         case .gap(let g):
-            start = g.start; end = g.end
+            start = g.pick?.start ?? g.start; end = g.pick?.end ?? g.end
             mode = Clock.suggestedNext(after: UUID(), at: g.start, ctx)?.id ?? modes.first?.id
         case .session(let s, _, _):
             start = s.start; end = s.end; mode = s.modeID
@@ -173,7 +211,14 @@ struct TimeEditSheet: View {
             ctx.insert(Session(modeID: mode, start: start, end: end, projectID: project))
         case .session(let s, _, _):
             s.start = start; s.end = end; s.modeID = mode; s.projectID = project
-        case .live:
+        case .live(let since, _):
+            // Paused or switched from somewhere else while this was open: that start is no longer there to move.
+            guard let running = Clock.runningSince, abs(running.timeIntervalSince(since)) < 1, Clock.activeModeID == mode else {
+                app.refresh()
+                app.show("The clock changed, so its start was left alone")
+                dismiss()
+                return
+            }
             Clock.runningSince = start
             Clock.touch()
         }

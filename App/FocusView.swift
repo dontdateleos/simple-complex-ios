@@ -83,7 +83,7 @@ struct FocusView: View {
             CaptureSheet(defaultMode: current?.id, defaultProject: projectFilter)
                 .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showModes, onDismiss: { app.refresh() }) { ModesSheet() }
+        .sheet(isPresented: $showModes, onDismiss: { app.refresh(); Nudges.reschedule(ctx) }) { ModesSheet() }
         .sheet(isPresented: $showWrap) { WrapSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showYear) { YearSheet() }
         .sheet(isPresented: $showExport) { ExportSheet() }
@@ -105,7 +105,7 @@ struct FocusView: View {
                 Shots.seed(ctx)
                 app.refresh()
                 if let v = Shots.view { app.viewID = Store.modes(ctx).first { $0.name.lowercased() == v }?.id }
-                showTime = screen == "time"
+                showTime = screen == "time" || screen == "day"
                 showCapture = screen == "capture"
                 showModes = screen == "modes" || screen == "grok" || screen == "fold"
                 showWrap = screen == "wrap"
@@ -114,6 +114,7 @@ struct FocusView: View {
                 // After the mode settles, as changing mode clears the picked project.
                 if let f = Shots.filter { Task { try? await Task.sleep(for: .seconds(1)); projectFilter = projects.first { $0.name.lowercased() == f }?.id } }
                 if screen == "gap", let g = FixTime.gaps(Clock.spans(on: .now, ctx)).first { shotGap = .gap(g) }
+                if screen == "add", let g = FixTime.free(Clock.spans(on: .now, ctx), on: .now).first { shotGap = .gap(g) }
                 return
             }
             #endif
@@ -755,10 +756,8 @@ struct FocusView: View {
 
     /// Coming back to the app: if the Still working? question went unanswered, stop at the last tap. Then count this as a tap.
     private func checkStill() {
-        if let at = Clock.autoStopIfIgnored(ctx) {
-            app.refresh()
-            app.show("Stopped at \(at.formatted(date: .omitted, time: .shortened)), your last tap")
-        }
+        // A card asks about the time since, so nothing is lost.
+        if Clock.autoStopIfIgnored(ctx) != nil { app.refresh() }
         Clock.touch()
     }
 

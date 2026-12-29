@@ -133,9 +133,10 @@ final class Places: NSObject, CLLocationManagerDelegate {
         let ctx = ModelContext(Store.container)
         guard let m = Store.mode(p.modeID, ctx) else { return }
         Clock.settle(ctx)
+        // Already running there: leaving still stops it.
+        arrivedAt = id
         if Clock.isRunning && Clock.activeModeID == m.id { return }
         Clock.start(m.id, ctx)
-        arrivedAt = id
         tell("\(p.name): switched to \(m.name)", "The clock's running in \(m.name).")
         Nudges.reschedule(ctx)
     }
@@ -144,7 +145,8 @@ final class Places: NSObject, CLLocationManagerDelegate {
         guard arrivedAt == id, let p = list.first(where: { $0.id.uuidString == id }) else { return }
         arrivedAt = nil
         let ctx = ModelContext(Store.container)
-        Clock.settle(ctx)
+        // Being there is reason enough to count it, tap or no tap.
+        Clock.settle(ctx, stopping: true)
         guard Clock.isRunning, Clock.activeModeID == p.modeID else { return }
         Clock.pause(ctx)
         tell("Left \(p.name)", "Stopped the clock in \(Store.mode(p.modeID, ctx)?.name ?? "that mode").")

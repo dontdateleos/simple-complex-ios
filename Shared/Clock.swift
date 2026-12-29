@@ -76,12 +76,34 @@ enum Clock {
 
     /// Call before acting on something outside the app's own screen (the widget, Siri, the watch, a place, a Focus,
     /// a notification), so a clock forgotten hours ago ends where it should. True if that stopped it.
+    /// `stopping`: you're pausing it yourself, so it ends now, not at your last tap.
     @discardableResult
-    static func settle(_ ctx: ModelContext, now: Date = .now) -> Bool {
+    static func settle(_ ctx: ModelContext, now: Date = .now, stopping: Bool = false) -> Bool {
         let was = isRunning
         settleCalendar?(ctx, now)
-        autoStopIfIgnored(ctx, now: now)
+        if !stopping { autoStopIfIgnored(ctx, now: now) }
         return was && !isRunning
+    }
+
+    /// Whether the Still working? question has gone 15 minutes without an answer.
+    private static func ignored(_ ctx: ModelContext, now: Date) -> Bool {
+        stillCheckpoint(ctx).map { now > $0.addingTimeInterval(15 * 60) } ?? false
+    }
+
+    /// What ran since your last tap, for asking about later.
+    private static func untouched(until now: Date, counted: Bool) -> Unsure? {
+        guard let mode = activeModeID else { return nil }
+        let from = stopPoint
+        let list = pieces(until: now).filter { $0.end > from }.map { Unsure.Piece(project: $0.project, start: max($0.start, from), end: $0.end) }
+        return list.isEmpty ? nil : Unsure(mode: mode, pieces: list, counted: counted)
+    }
+
+    /// Pause from outside the app, by hand. All of it counts. After a long stretch without a tap the app asks about it.
+    static func stop(_ ctx: ModelContext, at now: Date = .now) {
+        guard isRunning else { return }
+        let ask = ignored(ctx, now: now) ? untouched(until: now, counted: true) : nil
+        pause(ctx, at: now)
+        if let ask { unsure.append(ask) }
     }
 
     /// The moment to ask, or nil when there's nothing to ask (stopped, a rest mode, or turned off).
@@ -94,11 +116,14 @@ enum Clock {
     /// What "Stop" means: the last touch, or the clock's start if that's later.
     static var stopPoint: Date { max(runningSince ?? .now, lastActive ?? runningSince ?? .now) }
 
-    /// Nobody answered for 15 minutes after asking: stop the clock at the last touch. Returns that moment.
+    /// Nobody answered for 15 minutes after asking: stop the clock at the last touch, and keep the rest to ask about.
+    /// Returns that moment.
     @discardableResult
     static func autoStopIfIgnored(_ ctx: ModelContext, now: Date = .now) -> Date? {
-        guard let cp = stillCheckpoint(ctx), now > cp.addingTimeInterval(15 * 60) else { return nil }
+        guard ignored(ctx, now: now) else { return nil }
         let at = stopPoint
+        let ask = untouched(until: now, counted: false)
+        if let ask { unsure.append(ask) }
         pause(ctx, at: at)
         return at
     }
@@ -146,6 +171,13 @@ enum Clock {
         touch()
         if isRunning { pause(ctx) }
         else if let id = activeModeID ?? Store.modes(ctx).first?.id { start(id, ctx) }
+    }
+
+    /// Start or pause from outside the app. An event that ended just now has already paused it, so it isn't started again.
+    static func flip(_ ctx: ModelContext, at now: Date = .now) {
+        let was = isRunning
+        settle(ctx, now: now, stopping: was)
+        if isRunning { stop(ctx, at: now) } else if !was { toggle(ctx) }
     }
 
     // MARK: Projects
@@ -221,8 +253,10 @@ enum Clock {
         let cal = Calendar.current
         let from = ever ? Date.distantPast : cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: .now))!
         let saved = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.projectID == id && $0.end > from }))) ?? []
-        return saved.reduce(0) { $0 + $1.end.timeIntervalSince(max($1.start, from)) }
-            + pieces(until: .now).filter { $0.project == id && $0.end > from }.reduce(0) { $0 + $1.end.timeIntervalSince(max($1.start, from)) }
+        let spans = saved.map { Span(id: $0.id, modeID: $0.modeID, start: max($0.start, from), end: $0.end, live: false, projectID: id) }
+            + pieces(until: .now).filter { $0.project == id && $0.end > from }
+                .map { Span(id: UUID(), modeID: activeModeID ?? id, start: max($0.start, from), end: $0.end, live: true, projectID: id) }
+        return Span.flat(spans).reduce(0) { $0 + $1.duration }
     }
 
     /// Saves the running stretch as sessions, split by project and at midnight. Stretches under 30 seconds are dropped.
@@ -234,6 +268,11 @@ enum Clock {
         marks = []
         changedAt = .now
         guard end.timeIntervalSince(start) >= 30 else { return }
+        save(parts, in: mode, ctx)
+    }
+
+    /// Saves stretches as sessions, split at midnight.
+    static func save(_ parts: [(project: UUID?, start: Date, end: Date)], in mode: UUID, _ ctx: ModelContext) {
         let cal = Calendar.current
         for p in parts {
             var a = p.start
@@ -271,7 +310,8 @@ enum Clock {
 
     // MARK: Reading time
 
-    static func spans(on day: Date, _ ctx: ModelContext) -> [Span] {
+    /// The day's stretches, with nothing counted twice. `raw` gives the sessions as they were saved, for editing them.
+    static func spans(on day: Date, _ ctx: ModelContext, raw: Bool = false) -> [Span] {
         let cal = Calendar.current
         let s = cal.startOfDay(for: day)
         let e = cal.date(byAdding: .day, value: 1, to: s)!
@@ -285,7 +325,7 @@ enum Clock {
                 out.append(Span(id: UUID(), modeID: m, start: max(p.start, s), end: min(p.end, e), live: true, projectID: p.project))
             }
         }
-        return out
+        return raw ? out : Span.flat(out)
     }
 
     /// Which block of the day the running one is in its mode: 1 for the first, counting earlier stints of 5 minutes or more.
@@ -357,9 +397,12 @@ enum Clock {
         }
         d.set(fired, forKey: "fired")
         guard let (mode, minutes) = best else { return nil }
-        // You (or a calendar event) started something after that time: it's done, but leave the clock alone.
-        if let since = runningSince, let due = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now),
-           since >= due { return nil }
+        // You (or a calendar event) started something after that time, or it was over an hour ago:
+        // it's done, but leave the clock alone. Opening the app at 9pm isn't the start of the working day.
+        guard let due = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now),
+              now.timeIntervalSince(due) < 3600 else { return nil }
+        if let since = runningSince, since >= due { return nil }
+        if let last = lastSessionEnd(ctx), last > due { return nil }
         let already = isRunning && activeModeID == mode.id
         start(mode.id, ctx)
         if !already { markStartedByApp() }

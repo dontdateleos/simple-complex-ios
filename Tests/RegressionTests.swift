@@ -8,9 +8,123 @@ final class ForgottenClockTests: ClockCase {
     func testAForgottenClockEndsAtTheLastTouch() {
         Clock.start(build.id, ctx, from: ago(16 * 60))
         Clock.lastActive = ago(16 * 60 - 5)
-        XCTAssertTrue(Clock.settle(ctx), "The widget's Pause must not start it again")
+        XCTAssertTrue(Clock.settle(ctx))
         XCTAssertFalse(Clock.isRunning)
         XCTAssertEqual(hours(sessions()) * 60, 5, accuracy: 0.1)
+    }
+
+    func testTheTimeSinceIsKeptUntilYouSay() throws {
+        Clock.start(build.id, ctx, from: ago(300))
+        Clock.count(site.id, in: build.id, at: ago(200), ctx)
+        Clock.lastActive = ago(240)
+        Clock.settle(ctx)
+        let ask = try XCTUnwrap(Clock.unsure.first)
+        XCTAssertEqual(ask.from.timeIntervalSince(ago(240)), 0, accuracy: 2)
+        XCTAssertEqual(hours(sessions()), 1, accuracy: 0.01)
+        Clock.answer(ask, yes: true, ctx)
+        XCTAssertTrue(Clock.unsure.isEmpty)
+        XCTAssertEqual(hours(sessions()), 5, accuracy: 0.01, "All of it is back")
+        XCTAssertEqual(hours(sessions().filter { $0.projectID == site.id }), 200.0 / 60, accuracy: 0.01, "with its project")
+    }
+
+    func testSayingNoAddsNothing() throws {
+        Clock.start(build.id, ctx, from: ago(300))
+        Clock.lastActive = ago(240)
+        Clock.settle(ctx)
+        Clock.answer(try XCTUnwrap(Clock.unsure.first), yes: false, ctx)
+        XCTAssertEqual(hours(sessions()), 1, accuracy: 0.01)
+        XCTAssertTrue(Clock.unsure.isEmpty)
+    }
+
+    func testPauseCountsTheWholeStretchAndNeverStartsIt() throws {
+        Clock.start(build.id, ctx, from: ago(300))
+        Clock.lastActive = ago(240)
+        Clock.settle(ctx, stopping: true)
+        Clock.stop(ctx)
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(hours(sessions()), 5, accuracy: 0.01)
+        Clock.stop(ctx)
+        XCTAssertFalse(Clock.isRunning, "Pausing a paused clock leaves it paused")
+        // Asked about, and trimmed on a no.
+        let ask = try XCTUnwrap(Clock.unsure.first)
+        XCTAssertTrue(ask.counted)
+        Clock.answer(ask, yes: false, ctx)
+        XCTAssertEqual(hours(sessions()), 1, accuracy: 0.01)
+    }
+
+    func testAQuickPauseAsksNothing() {
+        Clock.start(build.id, ctx, from: ago(30))
+        Clock.stop(ctx)
+        XCTAssertTrue(Clock.unsure.isEmpty)
+    }
+
+    func testTheOldToggleStopsThenStarts() {
+        Clock.start(build.id, ctx, from: ago(300))
+        Clock.lastActive = ago(290)
+        Clock.flip(ctx)
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(hours(sessions()), 5, accuracy: 0.01)
+        Clock.flip(ctx)
+        XCTAssertTrue(Clock.isRunning)
+    }
+
+    func testTwoPhonesCountOnce() {
+        let day = at("2025-06-10 12:00")
+        for (m, a, b) in [(work!, "09:00", "12:00"), (work!, "09:00", "12:00"), (build!, "10:00", "11:00")] {
+            ctx.insert(SimpleComplex.Session(modeID: m.id, start: at("2025-06-10 \(a)"), end: at("2025-06-10 \(b)")))
+        }
+        try? ctx.save()
+        let t = Clock.totals(on: day, ctx)
+        XCTAssertEqual(t[build.id] ?? 0, 3600, accuracy: 0.5, "The one that started last has its hour")
+        XCTAssertEqual(t[work.id] ?? 0, 7200, accuracy: 0.5)
+        let spans = Clock.spans(on: day, ctx)
+        XCTAssertEqual(Set(spans.map(\.id)).count, spans.count)
+        XCTAssertEqual(Clock.spans(on: day, ctx, raw: true).count, 3, "All three can still be opened")
+    }
+
+    func testStretchesThatOnlyTouchStayAsTheyWere() {
+        let list = [Span(id: UUID(), modeID: work.id, start: at("2025-06-10 09:00"), end: at("2025-06-10 10:00"), live: false),
+                    Span(id: UUID(), modeID: work.id, start: at("2025-06-10 10:00"), end: at("2025-06-10 11:00"), live: false)]
+        XCTAssertEqual(Span.flat(list).map(\.id), list.map(\.id))
+    }
+
+    func testAnyFreeTimeCanBeFilled() {
+        let day = at("2025-06-10 12:00"), later = at("2025-06-20 12:00")
+        XCTAssertEqual(FixTime.free([], on: day, now: later).first?.pick?.start, at("2025-06-10 09:00"), "An empty day starts at nine")
+        run(work, "2025-06-10 09:00", "2025-06-10 10:00")
+        run(work, "2025-06-10 11:00", "2025-06-10 12:00")
+        let free = FixTime.free(Clock.spans(on: day, ctx), on: day, now: later)
+        XCTAssertEqual(free.map(\.start), [at("2025-06-10 00:00"), at("2025-06-10 10:00"), at("2025-06-10 12:00")])
+        XCTAssertEqual(free.last?.end, at("2025-06-11 00:00"))
+        XCTAssertEqual(free[0].pick, DateInterval(start: at("2025-06-10 08:00"), end: at("2025-06-10 09:00")), "The hour before you started")
+    }
+
+    func testADeletedSessionComesBack() throws {
+        run(build, "2025-06-10 09:00", "2025-06-10 10:00")
+        let s = try XCTUnwrap(sessions().first), id = s.id, copy = SessionCopy(s)
+        ctx.delete(s)
+        try ctx.save()
+        XCTAssertTrue(sessions().isEmpty)
+        copy.bringBack(ctx)
+        XCTAssertEqual(sessions().map(\.id), [id])
+        XCTAssertEqual(hours(sessions()), 1, accuracy: 0.001)
+    }
+
+    func testAnAutoSwitchLongGoneOrAlreadyDoneIsLeft() throws {
+        let now = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        let minutes = now.hour! * 60 + now.minute!
+        try XCTSkipIf(minutes < 130, "Too close to midnight to have an earlier time today")
+        work.rules = [AutoRule(hour: (minutes - 120) / 60, minute: (minutes - 120) % 60, days: .everyDay)]
+        try ctx.save()
+        XCTAssertNil(Clock.autoCheck(ctx), "Two hours ago isn't now")
+        XCTAssertFalse(Clock.isRunning)
+        // Twenty minutes ago would switch, but you've worked and paused since.
+        Store.defaults.removeObject(forKey: "fired")
+        work.rules = [AutoRule(hour: (minutes - 20) / 60, minute: (minutes - 20) % 60, days: .everyDay)]
+        ctx.insert(SimpleComplex.Session(modeID: build.id, start: ago(18), end: ago(5)))
+        try ctx.save()
+        XCTAssertNil(Clock.autoCheck(ctx))
+        XCTAssertFalse(Clock.isRunning)
     }
 
     func testAClockYouTouchedLatelyRunsOn() {

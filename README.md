@@ -25,14 +25,14 @@ Needs iOS 26 and Xcode 26.
 | **Habits** | A pill each, on every mode. Tap to log one. Finished ones fold into "2 done". |
 | **Cards** | Wrapping up the day, "Was this …?", Grok's suggestions and the week's recap share one card at a time above the tasks. Swipe for the next. |
 | **Quick capture** | **+** at the top. One task per line. Headings like `Admin:` send the lines below to that mode. With Apple Intelligence, **Sort** puts each task into the right mode and project on the device, and you can tap a row to move it before adding. A day, a repeat or a project at the end of a line is picked out: "tomorrow", "every Sunday", "#Website". |
-| **Time & history** | Tap the handle or **Time and history ↑**: today's strip and totals, sessions you can delete, this week, the weekly recap (shareable), and every past day, filterable by mode. **Export** makes a CSV of your sessions. |
+| **Time & history** | Tap the handle or **Time and history ↑**: today's strip and totals, sessions you can fix, delete or add, this week, the weekly recap (shareable), and every past day, filterable by mode; tap a day to fix its times. **Export** makes a CSV of your sessions. |
 | **Modes** | ••• : name, colour, projects with goals, an optional daily target, and auto-switch times. |
-| **Auto-switch** | At each time, the app switches mode and starts the clock. It runs when the app opens or is open, so it catches up. For switching while the app is closed, use a Focus (below). |
+| **Auto-switch** | At each time, the app switches mode and starts the clock. Closed, a notification offers it instead. Opened within the hour, it catches up. To switch with the app closed and no tap, use a Focus (below). |
 
 ## iOS integrations
 
 - **Focus Filter (the app follows your Focus).** Settings → Focus → Work → Focus Filters → Add Filter → Dot Points → pick Work. When that Focus turns on (by schedule, location or by hand), the app switches mode and starts the clock, even if it's closed. Apple doesn't let apps turn a Focus on themselves, so this way round is the reliable one.
-- **Siri, Spotlight and Shortcuts.** Works with no setup: "Start Build in Dot Points", "Pause Dot Points", "Add a task to Dot Points". All three are Shortcuts actions too. For example, a shortcut that runs *Set Focus → Work* and then *Start mode → Work* can go on your Action button.
+- **Siri, Spotlight and Shortcuts.** Works with no setup: "Start Build in Dot Points", "Start the Dot Points clock", "Pause Dot Points", "Add a task to Dot Points". All are Shortcuts actions too. For example, a shortcut that runs *Set Focus → Work* and then *Start mode → Work* can go on your Action button.
 - **Home Screen widget.** Small: mode, timer or today's time, ring, play/pause. Medium: also all your modes, and tapping one switches. Lock Screen: a ring gauge or the timer.
 - **Controls.** For Control Center, the Lock Screen and the Action button: the clock, one mode, and Add task.
 - **Live Activity.** While the clock runs, the mode colour and timer show on the Lock Screen and in the Dynamic Island, with a pause button.
