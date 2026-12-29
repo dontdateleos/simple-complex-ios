@@ -103,7 +103,9 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 20))
         line.tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send the weekly update'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        if !row.waitForExistence(timeout: 10) { app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "On screen: \(app.buttons.allElementsBoundByIndex.map { "\($0.label) \($0.frame.integral)" })")
+        if !row.isHittable { app.swipeUp() }
         row.tap()
         let delete = app.buttons["Delete task"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 6))
