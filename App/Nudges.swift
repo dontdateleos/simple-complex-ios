@@ -143,6 +143,10 @@ enum Nudges {
     /// When the running block runs out: keep going, or switch to the mode you usually do next.
     static func scheduleBlock(_ ctx: ModelContext) {
         center.removePendingNotificationRequests(withIdentifiers: ["block"])
+        // One from a block that's over goes from the Lock Screen too, so an old button can't act on today's clock.
+        if Clock.runningSince.map({ $0.addingTimeInterval(TimeInterval(Clock.blockMinutes * 60)) > .now }) ?? true {
+            center.removeDeliveredNotifications(withIdentifiers: ["block"])
+        }
         guard blockNudge, let since = Clock.runningSince, let current = Clock.activeModeID,
               Store.mode(current, ctx)?.isRest != true else { return }
         let fire = since.addingTimeInterval(TimeInterval(Clock.blockMinutes * 60))
@@ -170,6 +174,8 @@ enum Nudges {
     /// Three blocks with no touch: ask. No answer in 15 minutes and the app stops the clock at the last touch when it next runs.
     static func scheduleStill(_ ctx: ModelContext) {
         center.removePendingNotificationRequests(withIdentifiers: ["still"])
+        // Answered, or stopped: the old question goes from the Lock Screen too.
+        if Clock.stillCheckpoint(ctx).map({ $0 > .now }) ?? true { center.removeDeliveredNotifications(withIdentifiers: ["still"]) }
         guard let at = Clock.stillCheckpoint(ctx), at > .now.addingTimeInterval(5) else { return }
         let name = Store.mode(Clock.activeModeID, ctx)?.name ?? "this mode"
         let last = Clock.stopPoint.formatted(date: .omitted, time: .shortened)
@@ -179,18 +185,26 @@ enum Nudges {
         c.categoryIdentifier = "still"
         c.interruptionLevel = .timeSensitive
         c.sound = .default
-        c.userInfo = ["kind": "still"]
+        c.userInfo = ["kind": "still", "stop": Clock.stopPoint.timeIntervalSince1970]
         center.add(UNNotificationRequest(identifier: "still", content: c,
                                          trigger: UNTimeIntervalNotificationTrigger(timeInterval: at.timeIntervalSinceNow, repeats: false)))
     }
 
     // MARK: Answering a button
 
-    static func handle(_ info: [AnyHashable: Any], action: String) {
+    static func handle(_ info: [AnyHashable: Any], action: String, sent: Date = .now) {
         let ctx = ModelContext(Store.container)
         let kind = info["kind"] as? String
         if kind == "still" {
-            if action == "stop" { Clock.pause(ctx, at: Clock.stopPoint) }
+            if action == "stop" {
+                // The question named a time. If you've used the clock since, it isn't about this stretch any more.
+                let asked = info["stop"] as? Double ?? Clock.stopPoint.timeIntervalSince1970
+                if abs(asked - Clock.stopPoint.timeIntervalSince1970) < 1 {
+                    // An event that has ended keeps its whole time.
+                    Clock.settleCalendar?(ctx, .now)
+                    if Clock.isRunning { Clock.pause(ctx, at: Clock.stopPoint) }
+                }
+            }
             else if action == "keep" { Clock.touch(); Clock.changed(ctx) }
             reschedule(ctx)
             return
@@ -207,6 +221,8 @@ enum Nudges {
             reschedule(ctx)
             return
         }
+        // Opening the app from this morning's "Time for Work" isn't the start of work.
+        if kind == "rule", action == UNNotificationDefaultActionIdentifier, Date.now.timeIntervalSince(sent) > 3600 { return }
         guard let id = (info["mode"] as? String).flatMap(UUID.init(uuidString:)) else { return }
         if kind == "cal", action == "switch" || action == UNNotificationDefaultActionIdentifier {
             let start = Date(timeIntervalSince1970: info["start"] as? Double ?? Date.now.timeIntervalSince1970)
@@ -244,7 +260,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let action = response.actionIdentifier
-        await MainActor.run { Nudges.handle(info, action: action) }
+        let sent = response.notification.date
+        await MainActor.run { Nudges.handle(info, action: action, sent: sent) }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

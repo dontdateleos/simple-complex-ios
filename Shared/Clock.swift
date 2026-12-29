@@ -366,7 +366,7 @@ enum Clock {
             if abs(h - hour) <= 1 { score[s.modeID, default: 0] += s.end.timeIntervalSince(s.start) }
         }
         let modes = Store.modes(ctx).filter { $0.id != current }
-        if let best = score.max(by: { $0.value < $1.value })?.key, let m = modes.first(where: { $0.id == best }) { return m }
+        if let m = modes.filter({ score[$0.id] != nil }).max(by: { score[$0.id]! < score[$1.id]! }) { return m }
         // No history yet: the next mode along, skipping rest modes.
         return modes.first { !$0.isRest } ?? modes.first
     }

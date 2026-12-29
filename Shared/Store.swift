@@ -110,6 +110,9 @@ enum Store {
             for t in tasks where t.modeID == seed.id { t.modeID = twin.id }
             for s in sessions where s.modeID == seed.id { s.modeID = twin.id }
             if Clock.activeModeID == seed.id { Clock.activeModeID = twin.id }
+            if Clock.unsure.contains(where: { $0.mode == seed.id }) {
+                Clock.unsure = Clock.unsure.map { var u = $0; if u.mode == seed.id { u.mode = twin.id }; return u }
+            }
             ctx.delete(seed)
         }
         // A starting mode you renamed or removed long ago has no match. It goes too, if it was never used.
@@ -211,9 +214,10 @@ enum Store {
             h.modeID = other
             h.projectID = nil
         }
+        // Repeating ones go even when ticked, or they'd turn up in another mode tomorrow.
         // Saved first: the line below works on what's stored, not on changes still waiting.
         try? ctx.save()
-        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id && !$0.isHabit && (!$0.done || $0.letGoAt != nil) })
+        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id && !$0.isHabit && (!$0.done || $0.letGoAt != nil || $0.repeatDays != "") })
         m.isGone = true
         try? ctx.save()
         Clock.changed(ctx)

@@ -9,7 +9,7 @@ struct UnsureCard: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let name = Store.mode(ask.mode, ctx)?.name ?? "that mode"
+        let name = Store.everyMode(ctx).first { $0.id == ask.mode }?.name ?? "that mode"
         VStack(alignment: .leading, spacing: 6) {
             Text("Were you in \(name) until \(time(ask.to))?")
                 .font(.title3.weight(.heavy)).tracking(-0.4)
@@ -38,7 +38,10 @@ struct UnsureCard: View {
     }
 
     private func answer(_ yes: Bool) {
-        withAnimation(.snappy) { Clock.answer(ask, yes: yes, ctx); app.refresh() }
+        let ran = Clock.isRunning
+        let undo = withAnimation(.snappy) { let u = Clock.answer(ask, yes: yes, ctx); app.refresh(); return u }
+        if !yes { app.show("Ended at \(time(ask.from))") { undo(); app.refresh() } }
+        else if !ran && Clock.isRunning { app.show("Counted. The clock's still going.") }
     }
 
     private func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }

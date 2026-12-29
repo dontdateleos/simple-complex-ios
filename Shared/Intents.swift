@@ -158,7 +158,10 @@ struct StopAtLastTouchIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        Clock.pause(ModelContext(Store.container), at: Clock.stopPoint)
+        let ctx = ModelContext(Store.container)
+        // An event that has ended keeps its whole time.
+        Clock.settleCalendar?(ctx, .now)
+        if Clock.isRunning { Clock.pause(ctx, at: Clock.stopPoint) }
         return .result()
     }
 }

@@ -52,6 +52,44 @@ final class ForgottenClockTests: ClockCase {
         XCTAssertEqual(hours(sessions()), 1, accuracy: 0.01)
     }
 
+    func testNoLeavesAlonePartsYouCorrected() throws {
+        // Yesterday at nine, so midnight never falls inside it.
+        let nine = Calendar.current.startOfDay(for: .now).addingTimeInterval(-15 * 3600)
+        Clock.start(build.id, ctx, from: nine)
+        Clock.lastActive = nine
+        Clock.stop(ctx, at: nine.addingTimeInterval(8 * 3600))
+        let ask = try XCTUnwrap(Clock.unsure.first)
+        XCTAssertTrue(Clock.stands(ask, ctx))
+        sessions()[0].end = nine.addingTimeInterval(3 * 3600)
+        try ctx.save()
+        XCTAssertFalse(Clock.stands(ask, ctx), "Nothing left to ask")
+        Clock.answer(ask, yes: false, ctx)
+        XCTAssertEqual(hours(sessions()), 3, accuracy: 0.01)
+    }
+
+    func testNoCanBeTakenBack() throws {
+        Clock.start(build.id, ctx, from: ago(300))
+        Clock.lastActive = ago(240)
+        Clock.stop(ctx)
+        let undo = Clock.answer(try XCTUnwrap(Clock.unsure.first), yes: false, ctx)
+        XCTAssertEqual(hours(sessions()), 1, accuracy: 0.01)
+        undo()
+        XCTAssertEqual(hours(sessions()), 5, accuracy: 0.01)
+        XCTAssertEqual(Clock.unsure.count, 1)
+    }
+
+    func testYesCarriesOnAndSkipsWhatYouFilled() throws {
+        Clock.start(build.id, ctx, from: ago(300))
+        Clock.lastActive = ago(240)
+        Clock.settle(ctx)
+        ctx.insert(SimpleComplex.Session(modeID: work.id, start: ago(200), end: ago(140)))
+        try ctx.save()
+        Clock.answer(try XCTUnwrap(Clock.unsure.first), yes: true, ctx)
+        XCTAssertEqual(hours(sessions()), 5, accuracy: 0.01, "The hour filled by hand isn't added twice")
+        XCTAssertTrue(Clock.isRunning)
+        XCTAssertEqual(Clock.activeModeID, build.id)
+    }
+
     func testAQuickPauseAsksNothing() {
         Clock.start(build.id, ctx, from: ago(30))
         Clock.stop(ctx)
@@ -277,6 +315,24 @@ final class KeepingThingsTests: ClockCase {
         undo()
         XCTAssertEqual(Set(Store.modes(ctx).map(\.id)), [work.id, id])
         XCTAssertEqual(Set(all().map(\.title)), ["Open", "Done"])
+    }
+
+    func testATickedRepeatGoesWithItsModeAndBack() throws {
+        let bills = TaskItem(modeID: build.id, projectID: nil, title: "Bills")
+        bills.setRepeat(Set(1...7))
+        bills.setDone(true)
+        ctx.insert(bills)
+        try ctx.save()
+        Clock.start(build.id, ctx, from: ago(60))
+        let id = build.id
+        let undo = Store.removable(build, ctx)
+        Store.deleteMode(build, ctx)
+        XCTAssertTrue(all().isEmpty, "It can't turn up in another mode tomorrow")
+        XCTAssertFalse(Clock.isRunning)
+        undo()
+        XCTAssertEqual(all().map(\.title), ["Bills"])
+        XCTAssertTrue(Clock.isRunning)
+        XCTAssertEqual(Clock.activeModeID, id)
     }
 
     func testAModeDeletedOnTheOtherPhone() throws {

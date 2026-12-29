@@ -11,6 +11,8 @@ final class CloudStatus {
 
     private(set) var last: Date?
     private(set) var problem: String?
+    /// The problem was sending, not fetching.
+    private var sending = Store.defaults.object(forKey: "cloud.sending") as? Bool ?? true
 
     private init() {
         let t = Store.defaults.double(forKey: "cloud.last")
@@ -24,7 +26,7 @@ final class CloudStatus {
             guard let e = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event,
                   let end = e.endDate else { return }
             let export = e.type == .export, ok = e.succeeded
-            let trouble = ok ? nil : Self.words(for: e.error)
+            let trouble = ok ? nil : Self.words(for: e.error, export: export)
             Task { @MainActor in CloudStatus.shared.heard(export: export, ok: ok, trouble: trouble, at: end) }
         }
     }
@@ -33,15 +35,20 @@ final class CloudStatus {
         if export && ok {
             last = at
             problem = nil
-        } else if let trouble {
+        } else if ok && !sending {
+            // Fetching works again.
+            problem = nil
+        } else if let trouble, export || problem == nil {
             problem = trouble
+            sending = export
         }
+        Store.defaults.set(sending, forKey: "cloud.sending")
         Store.defaults.set(last?.timeIntervalSince1970 ?? 0, forKey: "cloud.last")
         Store.defaults.set(problem, forKey: "cloud.problem")
     }
 
     /// Nil for the passing kind (no signal, iCloud busy), which sorts itself out.
-    nonisolated static func words(for error: Error?) -> String? {
+    nonisolated static func words(for error: Error?, export: Bool = true) -> String? {
         guard let error else { return nil }
         var codes: [CKError.Code] = []
         if let ck = error as? CKError {
@@ -51,7 +58,8 @@ final class CloudStatus {
         if codes.contains(.notAuthenticated) { return "iCloud isn't signed in, so new changes aren't backed up." }
         let passing: Set<CKError.Code> = [.networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy, .accountTemporarilyUnavailable]
         if codes.contains(where: passing.contains) { return nil }
-        return "The last backup didn't go through. It will try again by itself."
+        return export ? "The last backup didn't go through. It will try again by itself."
+            : "Changes from iCloud didn't come through. It will try again by itself."
     }
 
     var signedIn: Bool { FileManager.default.ubiquityIdentityToken != nil }

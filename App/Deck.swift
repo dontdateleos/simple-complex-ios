@@ -61,7 +61,7 @@ struct Deck: View {
     private var cards: [Card] {
         var out: [Card] = []
         if app.runningSince == nil && !Clock.everStarted(ctx) { out.append(.welcome) }
-        out += app.unsure.filter { u in modes.contains { $0.id == u.mode && !$0.isGone } }.map(Card.unsure)
+        out += app.unsure.filter { u in modes.contains { $0.id == u.mode } && Clock.stands(u, ctx) }.map(Card.unsure)
         if DayWrap.enabled && DayWrap.isEvening() {
             let tomorrow = DayWrap.tomorrowKey()
             let n = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay < tomorrow }.count
