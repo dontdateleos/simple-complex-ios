@@ -119,14 +119,16 @@ struct TimeSheet: View {
             // Forgot the clock? A row for each untracked stretch, so lunch can stay empty and the one after it be filled.
             ForEach(gaps.prefix(4)) { g in
                 Button { editing = .gap(g) } label: {
-                    HStack(spacing: 10) {
+                    Beside(spacing: 10) {
                         Stripes().frame(width: 22, height: 14).clipShape(RoundedRectangle(cornerRadius: 4))
-                        Text("Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))")
+                        Text("Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))\(Text(" · \(fmt(g.duration))").foregroundStyle(Color.mute))")
                             .foregroundStyle(Color.ink)
-                        Text("· \(fmt(g.duration))").foregroundStyle(Color.mute)
-                        Spacer()
-                        Text("Fill").fontWeight(.semibold).foregroundStyle(Color.ink)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                            .multilineTextAlignment(.leading)
+                        if !type.isAccessibilitySize { Spacer(minLength: 0) }
+                        HStack(spacing: 10) {
+                            Text("Fill").fontWeight(.semibold).foregroundStyle(Color.ink)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                        }
                     }
                     .font(.subheadline)
                     .frame(minHeight: 44)

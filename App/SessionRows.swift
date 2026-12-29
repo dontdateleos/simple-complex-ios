@@ -34,6 +34,7 @@ struct SessionRows: View {
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Query private var projects: [Project]
     @Query(sort: \Session.start) private var sessions: [Session]
+    @Environment(\.dynamicTypeSize) private var type
     @State private var editing: TimeEditTarget?
 
     var body: some View {
@@ -54,10 +55,10 @@ struct SessionRows: View {
     private func row(_ s: Span, last: Bool) -> some View {
         let m = modes.first { $0.id == s.modeID }
         let now = s.live && last && Calendar.current.isDateInToday(day)
-        return HStack(spacing: 12) {
+        return Beside(spacing: 12) {
             RoughCircle().fill(Color(hex: m?.colorHex ?? "#9A958D")).frame(width: 10, height: 10)
             Text((m?.name ?? "Deleted mode") + (projects.first { $0.id == s.projectID }.map { " · \($0.name)" } ?? "")).lineLimit(1)
-            Spacer()
+            if !type.isAccessibilitySize { Spacer(minLength: 8) }
             Text("\(clock(s.start))–\(now ? "now" : clock(s.end)) · \(fmt(s.duration))")
                 .font(.subheadline).foregroundStyle(Color.mute).monospacedDigit()
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
