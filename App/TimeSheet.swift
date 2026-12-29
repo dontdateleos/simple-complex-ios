@@ -6,6 +6,7 @@ import SwiftData
 struct TimeSheet: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(AppModel.self) private var app
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Query(sort: \Session.start, order: .reverse) private var sessions: [Session]
@@ -119,17 +120,7 @@ struct TimeSheet: View {
             // Forgot the clock? A row for each untracked stretch, so lunch can stay empty and the one after it be filled.
             ForEach(gaps.prefix(4)) { g in
                 Button { editing = .gap(g) } label: {
-                    Beside(spacing: 10) {
-                        Stripes().frame(width: 22, height: 14).clipShape(RoundedRectangle(cornerRadius: 4))
-                        Text("Not tracked \(g.start.formatted(date: .omitted, time: .shortened))–\(g.end.formatted(date: .omitted, time: .shortened))\(Text(" · \(fmt(g.duration))").foregroundStyle(Color.mute))")
-                            .foregroundStyle(Color.ink)
-                            .multilineTextAlignment(.leading)
-                        if !type.isAccessibilitySize { Spacer(minLength: 0) }
-                        HStack(spacing: 10) {
-                            Text("Fill").fontWeight(.semibold).foregroundStyle(Color.ink)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
-                        }
-                    }
+                    gapLabel(g)
                     .font(.subheadline)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -177,6 +168,22 @@ struct TimeSheet: View {
 
             DisclosureGroup(spans.isEmpty ? "Add time to today" : "Today's sessions (\(spans.count))") { SessionRows(day: .now) }
                 .tint(Color.mute)
+        }
+    }
+
+    private func gapLabel(_ g: FixTime.Gap) -> some View {
+        let from = g.start.formatted(date: .omitted, time: .shortened), to = g.end.formatted(date: .omitted, time: .shortened)
+        let length = Text(" · \(fmt(g.duration))").foregroundStyle(Color.mute)
+        return Beside(spacing: 10) {
+            Stripes().frame(width: 22, height: 14).clipShape(RoundedRectangle(cornerRadius: 4))
+            Text("Not tracked \(from)–\(to)\(length)")
+                .foregroundStyle(Color.ink)
+                .multilineTextAlignment(.leading)
+            if !type.isAccessibilitySize { Spacer(minLength: 0) }
+            HStack(spacing: 10) {
+                Text("Fill").fontWeight(.semibold).foregroundStyle(Color.ink)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+            }
         }
     }
 
