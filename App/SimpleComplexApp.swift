@@ -76,7 +76,7 @@ final class AppModel {
         if voice { UIAccessibility.post(notification: .announcement, argument: undo == nil ? message : "\(message). Undo is at the bottom of the screen.") }
         #if DEBUG
         // Held for its picture.
-        if Shots.screen == "undo" { return }
+        if Shots.screen == "undo" || ProcessInfo.processInfo.arguments.contains("-holdToast") { return }
         #endif
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(undo == nil ? 2.6 : voice ? 20 : 6))

@@ -15,24 +15,30 @@ final class GestureTests: XCTestCase {
     }
 
     private func gone(_ e: XCUIElement) -> Bool {
-        let x = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: e)
-        return XCTWaiter().wait(for: [x], timeout: 6) == .completed
+        // The runner can take seconds to answer one question. A row that's stuck is still there at the end.
+        let from = Date.now
+        let ok = e.waitForNonExistence(timeout: 15)
+        print("Test Case row gone: \(ok) after \(String(format: "%.1f", Date.now.timeIntervalSince(from)))s (passed or failed below)")
+        return ok
     }
 
     @MainActor
     func testSwipeDeleteAndUndo() {
-        let app = open("-shots", "focus", "-shotMode", "Work")
+        let app = open("-shots", "focus", "-shotMode", "Work", "-holdToast")
         let t = task("Read the new brief", app)
         XCTAssertTrue(t.waitForExistence(timeout: 20))
-        t.swipeLeft()
-        let delete = app.buttons["Delete"].firstMatch
-        XCTAssertTrue(delete.waitForExistence(timeout: 4), "a swipe left shows Delete")
-        XCTAssertTrue(app.buttons["Move"].firstMatch.exists)
-        delete.tap()
-        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 4))
-        XCTAssertTrue(gone(t), "it's deleted")
-        app.buttons["Undo"].tap()
-        XCTAssertTrue(t.waitForExistence(timeout: 4), "and back")
+        // More than once: a list that misses a delete only does it now and then.
+        for round in 1...4 {
+            t.swipeLeft()
+            let delete = app.buttons["Delete"].firstMatch
+            XCTAssertTrue(delete.waitForExistence(timeout: 10), "a swipe left shows Delete, round \(round)")
+            XCTAssertTrue(app.buttons["Move"].firstMatch.exists)
+            delete.tap()
+            XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
+            XCTAssertTrue(gone(t), "it's deleted, round \(round)")
+            app.buttons["Undo"].tap()
+            XCTAssertTrue(t.waitForExistence(timeout: 10), "and back, round \(round)")
+        }
     }
 
     @MainActor
@@ -98,7 +104,7 @@ final class GestureTests: XCTestCase {
 
     @MainActor
     func testNotTodayOpensAndDeletes() {
-        let app = open("-shots", "focus", "-shotMode", "Admin", "-shotLater", "1")
+        let app = open("-shots", "focus", "-shotMode", "Admin", "-shotLater", "1", "-holdToast")
         let line = app.buttons["Not today · 1"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 20))
         line.tap()
