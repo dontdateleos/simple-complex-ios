@@ -7,7 +7,7 @@ import SwiftData
 /// so sizes here are close rather than exact.
 struct GlanceGallery: View {
     @Environment(\.modelContext) private var ctx
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
 
     var body: some View {
         let totals = Clock.totals(on: .now, ctx)

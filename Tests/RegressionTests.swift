@@ -256,6 +256,74 @@ final class KeepingThingsTests: ClockCase {
         XCTAssertEqual(all().first?.modeID, build.id)
     }
 
+    func testADeletedModeKeepsItsNameForPastTime() throws {
+        run(build, "2025-06-10 09:00", "2025-06-10 10:00")
+        ctx.insert(TaskItem(modeID: build.id, projectID: site.id, title: "Open"))
+        let old = TaskItem(modeID: build.id, projectID: site.id, title: "Done")
+        old.setDone(true)
+        ctx.insert(old)
+        try ctx.save()
+        let id = build.id
+        let undo = Store.removable(build, ctx)
+        Store.deleteMode(build, ctx)
+        XCTAssertEqual(Store.modes(ctx).map(\.id), [work.id])
+        XCTAssertNil(Store.mode(id, ctx))
+        XCTAssertNil(Store.mode(byName: "Build", ctx))
+        XCTAssertEqual(try ctx.fetch(FetchDescriptor<Mode>(predicate: Mode.live)).map(\.id), [work.id], "The screens' lists agree")
+        XCTAssertEqual(Store.everyMode(ctx).first { $0.id == id }?.name, "Build")
+        XCTAssertEqual(all().map(\.title), ["Done"], "Only the open task goes")
+        Clock.start(id, ctx)
+        XCTAssertFalse(Clock.isRunning, "An old widget can't start it")
+        undo()
+        XCTAssertEqual(Set(Store.modes(ctx).map(\.id)), [work.id, id])
+        XCTAssertEqual(Set(all().map(\.title)), ["Open", "Done"])
+    }
+
+    func testAModeDeletedOnTheOtherPhone() throws {
+        Clock.start(build.id, ctx, from: ago(60))
+        ctx.insert(TaskItem(modeID: build.id, projectID: nil, title: "Added here"))
+        build.isGone = true
+        try ctx.save()
+        Store.leaveGoneModes(ctx)
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(Clock.activeModeID, work.id)
+        XCTAssertEqual(hours(sessions()), 1, accuracy: 0.01, "Its time is kept")
+        XCTAssertEqual(all().first?.modeID, work.id)
+    }
+
+    func testTimeOffIsYourChoice() {
+        let m = Mode(name: "Off", colorHex: "#C5CDC5", order: 2)
+        XCTAssertTrue(m.isRest)
+        m.isRest = true
+        m.name = "Family"
+        XCTAssertTrue(m.isRest, "A new name doesn't make it work")
+        m.isRest = false
+        m.name = "Off"
+        XCTAssertFalse(m.isRest)
+        m.isGone = true
+        XCTAssertFalse(m.isRest)
+        m.isGone = false
+        XCTAssertEqual(m.symbol, "mode.busy")
+    }
+
+    func testTheTaskFieldReadsTheDay() throws {
+        let now = at("2025-06-10 12:00")
+        let a = QuickAdd.add("Send the invoice tomorrow #Website", mode: work.id, project: nil, at: now, ctx)
+        XCTAssertEqual(a.task.title, "Send the invoice")
+        XCTAssertEqual(a.task.focusDay, "2025-06-11")
+        XCTAssertEqual(a.task.modeID, build.id)
+        XCTAssertEqual(a.task.projectID, site.id)
+        XCTAssertEqual(a.note, "Tomorrow · Website")
+        QuickAdd.asTyped(a.task, "Send the invoice tomorrow #Website", mode: work.id, project: nil)
+        XCTAssertEqual(a.task.title, "Send the invoice tomorrow #Website")
+        XCTAssertEqual(a.task.focusDay, "")
+        XCTAssertEqual(a.task.modeID, work.id)
+        let b = QuickAdd.add("Water the plants every Sunday", mode: work.id, project: nil, at: now, ctx)
+        XCTAssertEqual(b.task.repeatSet, [1])
+        let plain = QuickAdd.add("Read the Friday report", mode: work.id, project: nil, at: now, ctx)
+        XCTAssertNil(plain.note)
+    }
+
     func testTheLastModeStays() {
         Store.deleteMode(work, ctx)
         Store.deleteMode(build, ctx)

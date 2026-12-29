@@ -27,6 +27,7 @@ Needs iOS 26 and Xcode 26.
 | **Quick capture** | **+** at the top. One task per line. Headings like `Admin:` send the lines below to that mode. With Apple Intelligence, **Sort** puts each task into the right mode and project on the device, and you can tap a row to move it before adding. A day, a repeat or a project at the end of a line is picked out: "tomorrow", "every Sunday", "#Website". |
 | **Time & history** | Tap the handle or **Time and history ↑**: today's strip and totals, sessions you can fix, delete or add, this week, the weekly recap (shareable), and every past day, filterable by mode; tap a day to fix its times. **Export** makes a CSV of your sessions. |
 | **Modes** | ••• : name, colour, projects with goals, an optional daily target, and auto-switch times. |
+| **Deleted modes** | A deleted mode is hidden: its open tasks go, and past time keeps its name and colour. **Counts as time off** decides whether a mode's time is off, whatever it's called. |
 | **Auto-switch** | At each time, the app switches mode and starts the clock. Closed, a notification offers it instead. Opened within the hour, it catches up. To switch with the app closed and no tap, use a Focus (below). |
 
 ## iOS integrations

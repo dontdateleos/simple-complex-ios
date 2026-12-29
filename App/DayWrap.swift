@@ -78,7 +78,7 @@ enum DayWrap {
     static func today(_ ctx: ModelContext, now: Date = .now) -> Day {
         let date = Self.day(now)
         let start = Calendar.current.startOfDay(for: date)
-        let modes = Store.modes(ctx)
+        let modes = Store.everyMode(ctx)
         let rest = Store.restIDs(modes)
         let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         var day = Day()
@@ -96,12 +96,20 @@ enum DayWrap {
     // MARK: Notification
 
     static func schedule(_ ctx: ModelContext) {
-        Nudges.center.removePendingNotificationRequests(withIdentifiers: ["wrap"])
+        Nudges.center.removePendingNotificationRequests(withIdentifiers: ["wrap", "wrap.1", "wrap.2"])
         guard enabled else { return }
         let now = Date.now
         var fire = time(on: now)
         let isToday = fire > now.addingTimeInterval(60)
         if !isToday { fire = Calendar.current.date(byAdding: .day, value: 1, to: fire) ?? fire }
+        // The next two as well, in case the app isn't opened in between.
+        for n in 1...2 {
+            guard let later = Calendar.current.date(byAdding: .day, value: n, to: fire) else { continue }
+            let c = UNMutableNotificationContent()
+            c.title = "Day wrap"
+            c.body = "See how today went and sort what's left."
+            send(c, "wrap.\(n)", at: later)
+        }
         let c = UNMutableNotificationContent()
         c.title = "Day wrap"
         if isToday {
@@ -115,9 +123,13 @@ enum DayWrap {
         } else {
             c.body = "See how today went and sort what's left."
         }
+        send(c, "wrap", at: fire)
+    }
+
+    private static func send(_ c: UNMutableNotificationContent, _ id: String, at: Date) {
         c.userInfo = ["kind": "wrap"]
-        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-        Nudges.center.add(UNNotificationRequest(identifier: "wrap", content: c,
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+        Nudges.center.add(UNNotificationRequest(identifier: id, content: c,
                                                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
     }
 
@@ -202,7 +214,7 @@ struct WrapSheet: View {
                     }
                     Section {
                         Button("Plan all \(left.count) for tomorrow") {
-                            withAnimation { left.forEach(tomorrow) }
+                            tomorrow(left)
                         }
                         .foregroundStyle(Color.ink)
                     }
@@ -233,13 +245,13 @@ struct WrapSheet: View {
         }
         .padding(.vertical, 2)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            Button { withAnimation { tomorrow(t) } } label: { Label("Tomorrow", systemImage: "sunrise") }
+            Button { tomorrow([t]) } label: { Label("Tomorrow", systemImage: "sunrise") }
                 .tint(Color(hex: "#2E6B4F"))
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { letGo([t]) } label: { Label("Let go", systemImage: "wind") }
         }
-        .accessibilityAction(named: "Plan for tomorrow") { tomorrow(t) }
+        .accessibilityAction(named: "Plan for tomorrow") { tomorrow([t]) }
         .accessibilityAction(named: "Let go") { letGo([t]) }
     }
 
@@ -253,10 +265,17 @@ struct WrapSheet: View {
         .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func tomorrow(_ t: TaskItem) {
-        t.focusDay = DayWrap.tomorrowKey()
+    private func tomorrow(_ ts: [TaskItem]) {
+        let before = ts.map(TaskCopy.init), ids = ts.map(\.id), ctx = ctx
+        withAnimation {
+            sorted.formUnion(ids)
+            ts.forEach { $0.focusDay = DayWrap.tomorrowKey() }
+        }
         try? ctx.save()
-        sorted.insert(t.id)
+        app.show(ts.count == 1 ? "Planned for tomorrow" : "\(ts.count) tasks planned for tomorrow") {
+            before.forEach { $0.putBack(ctx) }
+            sorted.subtract(ids)
+        }
     }
 
     /// Let it go: hidden for 30 days, then removed. Time › Let go brings it back.

@@ -7,7 +7,7 @@ struct CaptureSheet: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @Query(sort: \Project.order) private var projects: [Project]
 
     let defaultMode: UUID?
@@ -173,9 +173,7 @@ struct CaptureSheet: View {
 
     /// Where a #word goes: a project's name (this mode's first), or a mode's.
     private func place(_ tag: String, near mode: UUID) -> (UUID, UUID?)? {
-        let named = projects.filter { CaptureWords.key($0.name) == tag }
-        if let p = named.first(where: { $0.modeID == mode }) ?? named.first { return (p.modeID, p.id) }
-        return modes.first { CaptureWords.key($0.name) == tag }.map { ($0.id, nil) }
+        QuickAdd.place(tag, near: mode, modes: modes, projects: projects).map { ($0.mode, $0.project) }
     }
 
     /// What was read off the ends of the lines. Tap one to keep that line as you typed it.

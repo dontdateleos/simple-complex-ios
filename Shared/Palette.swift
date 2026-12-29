@@ -58,7 +58,7 @@ enum Palette {
         if s.uppercased() == orange.dropFirst() { return true }
         var v: UInt64 = 0; Scanner(string: s).scanHexInt64(&v)
         let r = Double((v >> 16) & 0xFF), g = Double((v >> 8) & 0xFF), b = Double(v & 0xFF)
-        return 0.299 * r + 0.587 * g + 0.114 * b > 160
+        return 0.299 * r + 0.587 * g + 0.114 * b > 130
     }
 
     /// A project's shade of its mode colour: the first is the colour itself, later ones step lighter (or darker, on light colours).

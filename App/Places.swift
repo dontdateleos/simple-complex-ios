@@ -164,7 +164,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
 /// Settings › Places.
 struct PlacesPage: View {
     @Environment(\.modelContext) private var ctx
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @State private var places = Places.shared.list
     @State private var naming: CLLocation?
     @State private var newName = ""

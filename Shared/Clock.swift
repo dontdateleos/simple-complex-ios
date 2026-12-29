@@ -133,6 +133,8 @@ enum Clock {
     /// Switch to a mode and make sure the clock is running in it.
     static func start(_ id: UUID, _ ctx: ModelContext) {
         touch()
+        // An old widget, shortcut or place can still point at a mode you've deleted.
+        if gone(id, ctx) { return }
         if isRunning && activeModeID == id { changed(ctx); return }
         endSession(ctx)
         activeModeID = id
@@ -143,6 +145,7 @@ enum Clock {
     /// Switch to a mode with the clock starting at an earlier moment (a calendar event's start).
     /// A clock already running in another mode ends at that moment instead of now.
     static func start(_ id: UUID, _ ctx: ModelContext, from: Date) {
+        if gone(id, ctx) { return }
         if isRunning && activeModeID == id { return }
         let at = min(from, .now)
         endSession(ctx, at: max(at, runningSince ?? at))
@@ -150,6 +153,8 @@ enum Clock {
         begin(id, at: at, ctx)
         changed(ctx)
     }
+
+    private static func gone(_ id: UUID, _ ctx: ModelContext) -> Bool { Store.everyMode(ctx).contains { $0.id == id && $0.isGone } }
 
     static func pause(_ ctx: ModelContext, at: Date) {
         endSession(ctx, at: at)

@@ -12,7 +12,8 @@ final class Mode {
     var targetMinutes: Int = 0
     /// Auto-switch times, stored as JSON so the schema stays simple.
     var rulesJSON: String = "[]"
-    /// No longer used. It stays because fields can't be taken out of the iCloud copy.
+    /// Once an icon's name. Now it holds what was added later, as fields can't be added to the iCloud copy without
+    /// a deploy: "mode.gone" for a deleted mode, "mode.rest" or "mode.busy" for how its time counts.
     var symbol: String = ""
 
     init(name: String, colorHex: String, order: Int) {
@@ -26,9 +27,25 @@ final class Mode {
         set { rulesJSON = String(data: (try? JSONEncoder().encode(newValue)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]" }
     }
 
-    /// Rest modes (named Off or Rest) count as "off" time in the recap.
-    var isRest: Bool { ["off", "rest"].contains(name.lowercased()) }
+    private func has(_ tag: String) -> Bool { symbol.split(separator: " ").contains { $0 == tag } }
+    private func set(_ tag: String, _ on: Bool) {
+        symbol = (symbol.split(separator: " ").map(String.init).filter { $0 != tag } + (on ? [tag] : [])).joined(separator: " ")
+    }
 
+    /// Deleted. It's kept out of every list, but its past time still has a name and a colour.
+    var isGone: Bool {
+        get { has("mode.gone") }
+        set { set("mode.gone", newValue) }
+    }
+
+    /// The modes you have, without the deleted ones.
+    static var live: Predicate<Mode> { #Predicate<Mode> { !$0.symbol.contains("mode.gone") } }
+
+    /// Whether its time counts as off. One named Off or Rest does, until you say otherwise.
+    var isRest: Bool {
+        get { has("mode.rest") || (!has("mode.busy") && ["off", "rest"].contains(name.lowercased())) }
+        set { set("mode.rest", newValue); set("mode.busy", !newValue) }
+    }
 }
 
 struct AutoRule: Codable, Hashable, Identifiable {

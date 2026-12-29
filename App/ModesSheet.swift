@@ -5,7 +5,8 @@ import SwiftData
 struct ModesSheet: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
+    @Environment(AppModel.self) private var app
     @State private var confirmDelete: Mode?
     @State private var cloud = CloudStatus.shared
     @State private var path = NavigationPath()
@@ -79,9 +80,10 @@ struct ModesSheet: View {
             .confirmationDialog("Delete \(confirmDelete?.name ?? "mode")?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
                 Button("Delete mode and its tasks", role: .destructive) { if let m = confirmDelete { delete(m) } }
             } message: {
-                Text("Past time stays in your history.")
+                Text("Its open tasks go too. Past time keeps its name and colour in your history.")
             }
         }
+        .overlay(alignment: .bottom) { ToastBar() }
     }
 
     private func move(_ m: Mode, by d: Int) {
@@ -99,7 +101,7 @@ struct ModesSheet: View {
         try? ctx.save()
     }
 
-    private func delete(_ m: Mode) { Store.deleteMode(m, ctx) }
+    private func delete(_ m: Mode) { Store.removeMode(m, ctx, app) }
 }
 
 private struct ModeEditor: View {
@@ -177,6 +179,8 @@ private struct ModeEditor: View {
                 Task { await Nudges.requestPermission() }
             } label: { Label("Auto-switch time", systemImage: "clock").foregroundStyle(accent) }
 
+            Toggle("Counts as time off", isOn: Binding(get: { mode.isRest }, set: { mode.isRest = $0; try? ctx.save(); Clock.changed(ctx) }))
+
             #if QUIET_APPS
             QuietAppsRow(mode: mode.id)
             #endif
@@ -190,6 +194,8 @@ private struct ModeEditor: View {
                          mode.rules.isEmpty ? nil : "At its time, a notification offers the switch. With the app open, it switches by itself."].compactMap { $0 }
             if !lines.isEmpty { Text(lines.joined(separator: " ")) }
         }
+        // Off by its name: say so for good, so a new name doesn't turn it into work.
+        .onAppear { if mode.isRest && !mode.symbol.contains("mode.rest") { mode.isRest = true } }
         // The mode's own colour for its buttons (ink for pale ones), never system blue.
         .tint(accent)
     }

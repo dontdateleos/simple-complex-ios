@@ -67,7 +67,7 @@ struct ExportSheet: View {
                     Picker("Period", selection: $period) { ForEach(TimeExport.Period.allCases) { Text($0.rawValue).tag($0) } }
                     Picker("Mode", selection: $mode) {
                         Text("All").tag(UUID?.none)
-                        ForEach(modes) { Text($0.name).tag(Optional($0.id)) }
+                        ForEach(modes.filter { !$0.isGone }) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
                 .tint(Color.mute)

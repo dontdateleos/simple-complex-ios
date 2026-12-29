@@ -6,7 +6,7 @@ import SwiftData
 struct SidewaysClock: View {
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @Query(sort: \TaskItem.createdAt) private var tasks: [TaskItem]
     @Query private var projects: [Project]
 

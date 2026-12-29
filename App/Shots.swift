@@ -186,6 +186,18 @@ enum Shots {
                 Clock.unsure = [Unsure(mode: work.id, pieces: [p], counted: false)]
             }
         }
+        // `-shotModes <n>`: that many modes in all. `-shotColour <hex>`: the shown mode's colour.
+        let more = ["Study", "Family", "Garden", "Music", "Health", "Writing", "Travel"]
+        for (i, name) in more.prefix(max((arg("-shotModes").flatMap(Int.init) ?? 4) - 4, 0)).enumerated() {
+            ctx.insert(Mode(name: name, colorHex: Palette.swatches[4 + i], order: 4 + i))
+        }
+        if let hex = arg("-shotColour") { build.colorHex = "#" + hex }
+        // `-shotLater 1`: something that comes back on another day.
+        if arg("-shotLater") == "1" {
+            let t = TaskItem(modeID: build.id, projectID: nil, title: "Send the weekly update")
+            t.setRepeat([Weekday.of(now) % 7 + 1])
+            ctx.insert(t)
+        }
         if arg("-shotAsk") == "1" {
             ctx.insert(Session(modeID: build.id, start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-300)))
         }

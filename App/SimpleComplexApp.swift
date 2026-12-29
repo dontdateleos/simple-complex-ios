@@ -57,7 +57,8 @@ final class AppModel {
 
     /// The mode colour, sinking a little toward ink after the day ends.
     func flood(_ hex: String, _ now: Date = .now) -> Color {
-        Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: runningSince != nil))
+        // Half as far on a light colour, whose words are dark already.
+        Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(now, running: runningSince != nil) * (Palette.isLight(hex) ? 0.5 : 1))
     }
 
     struct Toast {
@@ -72,7 +73,7 @@ final class AppModel {
         let t = Toast(text: message, undo: undo)
         toast = t
         let voice = UIAccessibility.isVoiceOverRunning
-        if undo != nil && voice { UIAccessibility.post(notification: .announcement, argument: "\(message). Undo is at the bottom of the screen.") }
+        if voice { UIAccessibility.post(notification: .announcement, argument: undo == nil ? message : "\(message). Undo is at the bottom of the screen.") }
         #if DEBUG
         // Held for its picture.
         if Shots.screen == "undo" { return }

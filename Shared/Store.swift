@@ -35,7 +35,11 @@ enum Store {
     @MainActor
     static func seedIfNeeded(_ ctx: ModelContext) {
         let count = (try? ctx.fetchCount(FetchDescriptor<Mode>())) ?? 0
-        guard count == 0 else { return }
+        if count > 0 {
+            // Two phones can each delete what the other kept. There's always one mode.
+            if modes(ctx).isEmpty, let first = everyMode(ctx).first { first.isGone = false; try? ctx.save() }
+            return
+        }
         let work = Mode(name: "Work", colorHex: "#4A4744", order: 0)
         let build = Mode(name: "Build", colorHex: "#2626D1", order: 1)
         let admin = Mode(name: "Admin", colorHex: Palette.orange, order: 2)
@@ -152,7 +156,11 @@ enum Store {
     }
 
     @MainActor
-    static func modes(_ ctx: ModelContext) -> [Mode] {
+    static func modes(_ ctx: ModelContext) -> [Mode] { everyMode(ctx).filter { !$0.isGone } }
+
+    /// With the deleted ones, for naming and colouring past time.
+    @MainActor
+    static func everyMode(_ ctx: ModelContext) -> [Mode] {
         (try? ctx.fetch(FetchDescriptor<Mode>(sortBy: [SortDescriptor(\.order)]))) ?? []
     }
 
@@ -161,7 +169,23 @@ enum Store {
         guard let id else { return nil }
         var d = FetchDescriptor<Mode>(predicate: #Predicate { $0.id == id })
         d.fetchLimit = 1
-        return try? ctx.fetch(d).first
+        return (try? ctx.fetch(d).first).flatMap { $0.isGone ? nil : $0 }
+    }
+
+    /// A mode deleted on another phone: move the clock off it, and anything added to it since then to one you still have.
+    @MainActor
+    static func leaveGoneModes(_ ctx: ModelContext) {
+        let gone = Set(everyMode(ctx).filter(\.isGone).map(\.id))
+        guard !gone.isEmpty, let other = modes(ctx).first?.id else { return }
+        if let active = Clock.activeModeID, gone.contains(active) {
+            Clock.endSession(ctx)
+            Clock.activeModeID = other
+            Clock.changed(ctx)
+        }
+        let lost = ((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.done }))) ?? []).filter { gone.contains($0.modeID) }
+        guard !lost.isEmpty else { return }
+        for t in lost { t.modeID = other; t.projectID = nil }
+        try? ctx.save()
     }
 
     /// A mode by its name (any letter case) or its id.
@@ -171,7 +195,8 @@ enum Store {
         return modes(ctx).first { $0.name.caseInsensitiveCompare(name) == .orderedSame || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    /// Delete a mode with its tasks and projects. Past time stays in the history, and habits stay, as they belong to every mode.
+    /// Delete a mode with its open tasks. It's only hidden, so past time keeps its name, colour and projects.
+    /// Habits stay, as they belong to every mode.
     /// The last mode can't go.
     @MainActor
     static func deleteMode(_ m: Mode, _ ctx: ModelContext) {
@@ -186,11 +211,10 @@ enum Store {
             h.modeID = other
             h.projectID = nil
         }
-        // Saved first: the two lines below work on what's stored, not on changes still waiting.
+        // Saved first: the line below works on what's stored, not on changes still waiting.
         try? ctx.save()
-        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id && !$0.isHabit })
-        try? ctx.delete(model: Project.self, where: #Predicate { $0.modeID == id })
-        ctx.delete(m)
+        try? ctx.delete(model: TaskItem.self, where: #Predicate { $0.modeID == id && !$0.isHabit && (!$0.done || $0.letGoAt != nil) })
+        m.isGone = true
         try? ctx.save()
         Clock.changed(ctx)
     }

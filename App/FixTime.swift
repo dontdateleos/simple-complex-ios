@@ -127,7 +127,7 @@ struct TimeEditSheet: View {
 
                 if !isLive {
                     FlowLayout(spacing: 8) {
-                        ForEach(modes) { m in
+                        ForEach(modes.filter { !$0.isGone || $0.id == mode }) { m in
                             Button { if mode != m.id { mode = m.id; project = nil } } label: {
                                 HStack(spacing: 6) {
                                     RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 10, height: 10)
@@ -195,7 +195,7 @@ struct TimeEditSheet: View {
         switch target {
         case .gap(let g):
             start = g.pick?.start ?? g.start; end = g.pick?.end ?? g.end
-            mode = Clock.suggestedNext(after: UUID(), at: g.start, ctx)?.id ?? modes.first?.id
+            mode = Clock.suggestedNext(after: UUID(), at: g.start, ctx)?.id ?? modes.first { !$0.isGone }?.id
         case .session(let s, _, _):
             start = s.start; end = s.end; mode = s.modeID
             project = projects.contains { $0.id == s.projectID } ? s.projectID : nil

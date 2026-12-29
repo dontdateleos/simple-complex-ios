@@ -39,7 +39,7 @@ final class GestureTests: XCTestCase {
     func testTickAndUndo() {
         let app = open("-shots", "focus", "-shotMode", "Work")
         XCTAssertTrue(task("Read the new brief", app).waitForExistence(timeout: 20))
-        let open = app.buttons.matching(NSPredicate(format: "label == 'Mark done'"))
+        let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mark ' AND label ENDSWITH ' done' AND NOT (label ENDSWITH ' not done')"))
         let before = open.count
         open.firstMatch.tap()
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 4))

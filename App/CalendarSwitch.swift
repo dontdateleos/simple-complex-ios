@@ -185,7 +185,7 @@ enum CalendarSwitch {
 
 struct CalendarSection: View {
     @Environment(\.modelContext) private var ctx
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @State private var enabled = CalendarSwitch.enabled
     @State private var rules = CalendarSwitch.rules
     @State private var calendars: [EKCalendar] = CalendarSwitch.calendars()

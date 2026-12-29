@@ -8,7 +8,7 @@ struct Splash: View {
     /// Debug pictures only: hold the drawing at this second.
     var frozen: Double?
 
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var clock = Ticker()

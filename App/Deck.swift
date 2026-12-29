@@ -17,6 +17,14 @@ struct Deck: View {
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Query private var projects: [Project]
     @Query private var sessions: [Session]
+    /// Once you've opened the recap, its card is done until next week.
+    @State private var weekSeen = Store.defaults.string(forKey: "week.seen") ?? ""
+    private static var thisWeek: String {
+        // Sunday and Monday are the same look back.
+        let cal = Calendar.current
+        let sunday = cal.component(.weekday, from: .now) == 2 ? cal.date(byAdding: .day, value: -1, to: .now)! : .now
+        return TaskItem.dayKey(sunday)
+    }
     @State private var left = Set(Store.defaults.stringArray(forKey: ProjectAsk.key) ?? [])
 
     init(mode: UUID?, openWrap: @escaping () -> Void, openTime: @escaping () -> Void) {
@@ -53,7 +61,7 @@ struct Deck: View {
     private var cards: [Card] {
         var out: [Card] = []
         if app.runningSince == nil && !Clock.everStarted(ctx) { out.append(.welcome) }
-        out += app.unsure.filter { u in modes.contains { $0.id == u.mode } }.map(Card.unsure)
+        out += app.unsure.filter { u in modes.contains { $0.id == u.mode && !$0.isGone } }.map(Card.unsure)
         if DayWrap.enabled && DayWrap.isEvening() {
             let tomorrow = DayWrap.tomorrowKey()
             let n = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay < tomorrow }.count
@@ -64,7 +72,7 @@ struct Deck: View {
         let mine = link.suggestions.filter(belongsHere)
         out += (mine.filter { $0.type == "week_review" } + mine.filter { $0.type != "week_review" }).map(Card.grok)
         // Sundays and Mondays, once there's a week to look back on.
-        if [1, 2].contains(Calendar.current.component(.weekday, from: .now)) {
+        if [1, 2].contains(Calendar.current.component(.weekday, from: .now)) && weekSeen != Self.thisWeek {
             let r = Recap.make(ctx, modes: modes)
             if r.on >= 60 {
                 let mostly = r.top.flatMap { id in modes.first { $0.id == id }?.name }.map { ", mostly \($0)" } ?? ""
@@ -95,7 +103,11 @@ struct Deck: View {
                 case .wrap(let n): line("\(n) left to sort today", button: "Wrap up", action: openWrap)
                 case .ask(let a): ProjectAskCard(ask: a) { withAnimation(.snappy) { _ = left.insert(a.session.id.uuidString) } }
                 case .grok(let s): SuggestionCard(s: s)
-                case .week(let text): line(text, button: "Recap", action: openTime)
+                case .week(let text): line(text, button: "Recap") {
+                    weekSeen = Self.thisWeek
+                    Store.defaults.set(weekSeen, forKey: "week.seen")
+                    openTime()
+                }
                 }
             }
         }

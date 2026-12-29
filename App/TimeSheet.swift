@@ -137,7 +137,7 @@ struct TimeSheet: View {
             }
 
             VStack(spacing: 14) {
-                ForEach(modes) { m in
+                ForEach(modes.filter { !$0.isGone || (totals[$0.id] ?? 0) >= 60 }) { m in
                     let t = totals[m.id] ?? 0
                     let target = TimeInterval(m.targetMinutes * 60)
                     let split = parts(m, spans)
@@ -230,7 +230,7 @@ struct TimeSheet: View {
 
             let routines = tasks.filter(\.repeats).sorted { $0.createdAt < $1.createdAt }
             if recap.on + recap.off >= 60 || !routines.isEmpty {
-                WeekDots(modes: modes, days: days, totals: tots, recap: recap, routines: routines)
+                WeekDots(modes: modes.filter { m in !m.isGone || tots.contains { ($0[m.id] ?? 0) >= 60 } }, days: days, totals: tots, recap: recap, routines: routines)
                     .padding(.top, 14)
                 Text(([recap.top.map { "Most time: \(name($0)) \(fmt(recap.topTime))" },
                        "\(recap.cleared) task\(recap.cleared == 1 ? "" : "s") cleared",
@@ -291,7 +291,7 @@ struct TimeSheet: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     filterChip("All", nil)
-                    ForEach(modes) { filterChip($0.name, $0.id) }
+                    ForEach(modes.filter { !$0.isGone }) { filterChip($0.name, $0.id) }
                 }
             }
             .scrollIndicators(.hidden)
@@ -356,6 +356,7 @@ struct TimeSheet: View {
                 .overlay(Capsule().stroke(on ? .clear : Color.line))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func label(_ d: Date) -> String {

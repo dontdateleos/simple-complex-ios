@@ -10,7 +10,7 @@ struct FocusView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(AppModel.self) private var app
 
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @Query(sort: \Project.order) private var projects: [Project]
     @Query(sort: \TaskItem.createdAt) private var tasks: [TaskItem]
 
@@ -26,6 +26,9 @@ struct FocusView: View {
     /// Held here rather than in its row, so the sheet stays open when a change moves the task off this list.
     @State private var openTask: TaskItem?
     @State private var shotGap: TimeEditTarget?
+    /// Room for the row of dots.
+    @State private var dotsWidth: CGFloat = 345
+    @State private var showLater = false
     @FocusState private var addFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var height
@@ -93,11 +96,11 @@ struct FocusView: View {
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                             titleVisibility: .visible) {
             Button("Delete mode and its tasks", role: .destructive) {
-                if let m = confirmDelete { Store.deleteMode(m, ctx); app.refresh() }
+                if let m = confirmDelete { Store.removeMode(m, ctx, app) }
             }
         } message: {
             let open = confirmDelete.map { m in tasks.filter { $0.modeID == m.id && !$0.done && !$0.isHabit }.count } ?? 0
-            Text((open == 0 ? "" : "Its \(open) open task\(open == 1 ? "" : "s") go too. ") + "Past time stays in your history.")
+            Text((open == 0 ? "" : "Its \(open) open task\(open == 1 ? "" : "s") go too. ") + "Past time keeps its name and colour in your history.")
         }
         .onAppear {
             #if DEBUG
@@ -143,7 +146,7 @@ struct FocusView: View {
             Nudges.scheduleBlock(ctx)
         }
         // iCloud has brought modes in.
-        .onChange(of: modes.count) { _, _ in Store.tidySeeds(ctx); app.refresh() }
+        .onChange(of: modes.count) { _, _ in Store.tidySeeds(ctx); Store.leaveGoneModes(ctx); app.refresh() }
         .onReceive(autoTimer) { _ in runAuto() }
         // Paused or switched from the watch, a notification, a place: show it straight away.
         .onReceive(NotificationCenter.default.publisher(for: WatchLink.clockChanged)) { _ in app.refresh() }
@@ -184,7 +187,7 @@ struct FocusView: View {
             let hit = !rest && goal > 0 && todayHere >= goal
 
             ZStack(alignment: .topLeading) {
-                BlobView(color: Palette.tint(hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running)),
+                BlobView(color: Palette.tint(hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running) * (Palette.isLight(hex) ? 0.5 : 1)),
                          fast: running)
                     .frame(width: 440, height: 440)
                     .scaleEffect(pulse ? 1.22 : 1)
@@ -302,7 +305,7 @@ struct FocusView: View {
                         .tracking(-1)
                     Text("today").font(.subheadline)
                 }
-                .opacity(0.62)
+                .opacity(0.9)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityElement(children: .combine)
@@ -391,7 +394,7 @@ struct FocusView: View {
         .font(.caption2.weight(.semibold))
         .tracking(2.5)
         .textCase(.uppercase)
-        .opacity(0.8)
+        .opacity(0.92)
     }
 
     /// The bar; once today's goal is met it ends in a tick.
@@ -442,8 +445,24 @@ struct FocusView: View {
         .allowsHitTesting(false)
     }
 
+    /// Seven or more get smaller to fit. Past what fits at all, the row scrolls.
+    @ViewBuilder
     private func dots(totals: [UUID: TimeInterval], on: Color) -> some View {
-        HStack(alignment: .top) {
+        let slot = max(dotsWidth / CGFloat(max(modes.count, 1)), 40)
+        Group {
+            if dotsWidth / CGFloat(max(modes.count, 1)) < 40 {
+                ScrollView(.horizontal) { dotRow(totals: totals, on: on, slot: 52).padding(.vertical, 4) }.scrollIndicators(.hidden)
+            } else {
+                dotRow(totals: totals, on: on, slot: slot)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { dotsWidth = $0 }
+    }
+
+    private func dotRow(totals: [UUID: TimeInterval], on: Color, slot: CGFloat) -> some View {
+        let dot = min(50, slot - 4)
+        return HStack(alignment: .top, spacing: 0) {
             ForEach(Array(modes.enumerated()), id: \.element.id) { i, m in
                 let active = m.id == current?.id
                 let p = min((totals[m.id] ?? 0) / Clock.goal(for: m), 1)
@@ -460,7 +479,8 @@ struct FocusView: View {
                                 .padding(active ? 7 : 8)
                                 .shadow(color: .black.opacity(active ? 0.18 : 0), radius: 6, y: 3)
                         }
-                        .frame(width: 50, height: 50)
+                        .frame(width: dot, height: dot)
+                        .frame(minHeight: 44)
                         .onGeometryChange(for: CGPoint.self) { g in
                             let r = g.frame(in: .named("top"))
                             return CGPoint(x: r.midX, y: r.midY)
@@ -468,10 +488,11 @@ struct FocusView: View {
                         Text(m.name)
                             .font(.caption)
                             .fontWeight(active ? .bold : .regular)
-                            .opacity(active ? 1 : 0.78)
+                            .opacity(active ? 1 : 0.92)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
-                    .frame(minWidth: 52)
+                    .frame(minWidth: min(52, slot - 2), maxWidth: modes.count > 5 ? slot : nil)
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -487,7 +508,7 @@ struct FocusView: View {
                 }
                 .accessibilityLabel("\(m.name), \(fmt(totals[m.id] ?? 0)) today")
                 .accessibilityAddTraits(active ? .isSelected : [])
-                if i < modes.count - 1 { Spacer(minLength: 6) }
+                if i < modes.count - 1 { Spacer(minLength: modes.count > 5 ? 0 : 6) }
             }
         }
         .sensoryFeedback(.selection, trigger: current?.id)
@@ -583,6 +604,8 @@ struct FocusView: View {
             }
             .padding(.vertical, 16)
 
+            later
+
             Button { showTime = true } label: {
                 HStack(spacing: 8) {
                     Text("Time and history")
@@ -601,6 +624,44 @@ struct FocusView: View {
         .foregroundStyle(Color.ink)
         .background(Color.paper, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
         .padding(.top, -28)
+    }
+
+    /// Repeating tasks and habits whose day isn't today, folded into one line so they can still be found and changed.
+    @ViewBuilder
+    private var later: some View {
+        let list = tasks.filter { ($0.isHabit || $0.modeID == current?.id) && $0.repeats && !$0.isDue() && (projectFilter == nil || $0.projectID == projectFilter) }
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { withAnimation(.snappy) { showLater.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text("Not today · \(list.count)")
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(showLater ? 90 : 0))
+                        Spacer(minLength: 0)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Color.mute)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(showLater ? "Folds them away" : "Shows what comes back on other days")
+                if showLater {
+                    ForEach(list) { t in
+                        Button { openTask = t } label: {
+                            HStack(spacing: 10) {
+                                Text(t.title).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                                Spacer(minLength: 8)
+                                Text(Weekday.label(t.repeatSet)).font(.footnote).foregroundStyle(Color.mute)
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                            }
+                            .frame(minHeight: 48)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
     }
 
     private func row(_ t: TaskItem, _ list: [TaskItem], _ tint: Color, _ onTint: Color) -> some View {
@@ -663,6 +724,7 @@ struct FocusView: View {
                 .overlay(Capsule().stroke(selected ? Color.clear : Color.line))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: Actions
@@ -706,10 +768,19 @@ struct FocusView: View {
     private func addTask() {
         let t = CaptureParser.clean(newTask)
         guard !t.isEmpty, let m = current else { return }
-        ctx.insert(TaskItem(modeID: m.id, projectID: projectFilter, title: t))
+        let mode = m.id, project = projectFilter, ctx = ctx
+        let added = QuickAdd.add(t, mode: mode, project: project, ctx)
         try? ctx.save()
         newTask = ""
         addFocused = true
+        // Read a day or a project off it: say so, with a way back to what you typed.
+        if let note = added.note {
+            let task = added.task
+            app.show("\(task.title): \(note)") {
+                QuickAdd.asTyped(task, t, mode: mode, project: project)
+                try? ctx.save()
+            }
+        }
     }
 
     /// The new mode's colour pours out of its dot; without a dot to pour from (or with Reduce Motion) it fades.
@@ -770,6 +841,7 @@ struct FocusView: View {
 
     private func runAuto() {
         Store.tidySeeds(ctx)
+        Store.leaveGoneModes(ctx)
         Store.resetRoutines(ctx)
         if let msg = CalendarSwitch.check(ctx) { app.refresh(); app.show(msg) }
         if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
@@ -797,7 +869,7 @@ struct TaskRow: View {
     /// Move this one up (-1) or down (1).
     let nudge: (Int) -> Void
     @Environment(\.modelContext) private var ctx
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @Environment(AppModel.self) private var app
     @ScaledMetric(relativeTo: .body) private var circle = 26.0
     /// How far the finger has pulled the row.
@@ -995,7 +1067,23 @@ struct TaskRow: View {
                     Button(m.name) { move(to: m) }
                 }
             }
+            Button { makeHabit() } label: { Label("Make it a habit", systemImage: "circle.grid.2x2") }
             Button(role: .destructive) { delete() } label: { Label("Delete", systemImage: "trash") }
+        }
+    }
+
+    /// Into the strip on every mode, every day unless it already has its days.
+    private func makeHabit() {
+        let t = task, ctx = ctx, days = task.repeatSet
+        withAnimation(.snappy) {
+            t.isHabit = true
+            if days.isEmpty { t.setRepeat(Set(1...7)) }
+        }
+        try? ctx.save()
+        app.show("Now a habit, on every mode") {
+            t.isHabit = false
+            if days.isEmpty { t.setRepeat([]) }
+            try? ctx.save()
         }
     }
 

@@ -165,7 +165,7 @@ struct StopAtLastTouchIntent: LiveActivityIntent {
 
 struct AddTaskIntent: AppIntent {
     static var title: LocalizedStringResource = "Add task"
-    static var description = IntentDescription("Adds a task to a mode. Several lines become several tasks.")
+    static var description = IntentDescription("Adds a task to a mode. Several lines become several tasks. A day, a repeat or a #project at the end of a line is read.")
 
     @Parameter(title: "Task") var text: String
     @Parameter(title: "Mode") var mode: ModeEntity?
@@ -178,12 +178,15 @@ struct AddTaskIntent: AppIntent {
         }
         let lines = text.split(whereSeparator: \.isNewline).map { CaptureParser.clean(String($0)) }.filter { !$0.isEmpty }
         let now = Date.now
+        var added: [QuickAdd.Added] = []
         for (i, line) in lines.enumerated() {
-            ctx.insert(TaskItem(modeID: target, projectID: nil, title: line, createdAt: now.addingTimeInterval(Double(i) / 1000)))
+            added.append(QuickAdd.add(line, mode: target, project: nil, at: now.addingTimeInterval(Double(i) / 1000), ctx))
         }
         try? ctx.save()
-        let name = Store.mode(target, ctx)?.name ?? "your mode"
-        return .result(dialog: lines.count == 1 ? "Added to \(name)." : "Added \(lines.count) tasks to \(name).")
+        let name = Store.mode(added.first?.task.modeID ?? target, ctx)?.name ?? "your mode"
+        // Says what it understood: "Added to Work. Tomorrow."
+        if added.count == 1 { return .result(dialog: "Added to \(name).\(added[0].note.map { " \($0)." } ?? "")") }
+        return .result(dialog: "Added \(added.count) tasks.")
     }
 }
 

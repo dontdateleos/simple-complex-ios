@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// The day, repeat and #project at the end of a captured line: "Water the plants every Sunday".
 /// Only plain English endings count, so "Read the Friday report" stays as it is.
@@ -88,5 +89,44 @@ enum CaptureWords {
             ahead = n == 0 ? 7 : n
         } else { return nil }
         return Calendar.current.date(byAdding: .day, value: ahead, to: now).map(TaskItem.dayKey)
+    }
+}
+
+/// One line typed or spoken into a task, reading a day, a repeat or a #project off its end the way Capture does.
+@MainActor
+enum QuickAdd {
+    /// Where a #word goes: a project's name (this mode's first), or a mode's.
+    static func place(_ tag: String, near mode: UUID, modes: [Mode], projects: [Project]) -> (mode: UUID, project: UUID?)? {
+        let named = projects.filter { p in CaptureWords.key(p.name) == tag && modes.contains { $0.id == p.modeID } }
+        if let p = named.first(where: { $0.modeID == mode }) ?? named.first { return (p.modeID, p.id) }
+        return modes.first { CaptureWords.key($0.name) == tag }.map { ($0.id, nil) }
+    }
+
+    struct Added {
+        let task: TaskItem
+        /// "Tomorrow · Website", or nil when nothing was read off the line.
+        let note: String?
+    }
+
+    static func add(_ line: String, mode: UUID, project: UUID?, at: Date = .now, _ ctx: ModelContext) -> Added {
+        let modes = Store.modes(ctx), projects = Store.projects(ctx)
+        let w = CaptureWords.read(line, now: at) { place($0, near: mode, modes: modes, projects: projects) != nil }
+        let to = w.tag.flatMap { place($0, near: mode, modes: modes, projects: projects) } ?? (mode, project)
+        let t = TaskItem(modeID: to.mode, projectID: to.project, title: w.title, createdAt: at)
+        t.focusDay = w.day
+        if !w.days.isEmpty { t.setRepeat(w.days, now: at) }
+        ctx.insert(t)
+        guard !w.isPlain else { return Added(task: t, note: nil) }
+        let tag = w.tag == nil ? nil : projects.first { $0.id == to.project }?.name ?? modes.first { $0.id == to.mode }?.name
+        return Added(task: t, note: [CaptureWords.label(w, now: at), tag].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    /// Undo: the line exactly as it was typed, where it was typed.
+    static func asTyped(_ t: TaskItem, _ line: String, mode: UUID, project: UUID?) {
+        t.title = line
+        t.modeID = mode
+        t.projectID = project
+        t.focusDay = ""
+        if t.repeats { t.setRepeat([]) }
     }
 }

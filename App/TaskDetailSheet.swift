@@ -6,8 +6,10 @@ struct TaskDetailSheet: View {
     @Bindable var task: TaskItem
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
 
+    @Environment(AppModel.self) private var app
+    @State private var deleting = false
     @State private var newStep = ""
     @State private var customDays = false
     @FocusState private var stepFocused: Bool
@@ -54,7 +56,7 @@ struct TaskDetailSheet: View {
 
                 if !task.counted {
                 VStack(alignment: .leading, spacing: 0) {
-                    (Text("Steps").fontWeight(.bold) + Text(of > 0 ? " · \(n) of \(of)" : "").foregroundColor(Color.mute))
+                    Text("\(Text("Steps").fontWeight(.bold))\(Text(of > 0 ? " · \(n) of \(of)" : "").foregroundStyle(Color.mute))")
                         .font(.footnote)
                         .padding(.bottom, 4)
                     ForEach(task.steps) { step in stepRow(step) }
@@ -82,6 +84,10 @@ struct TaskDetailSheet: View {
                         .font(.footnote)
                         .foregroundStyle(Color.mute)
                 }
+
+                Button(role: .destructive) { deleting = true; dismiss() } label: {
+                    Text(task.isHabit ? "Delete habit" : "Delete task").frame(maxWidth: .infinity, minHeight: 44)
+                }
             }
             .padding(.horizontal, 22)
             .padding(.top, 16)
@@ -92,7 +98,14 @@ struct TaskDetailSheet: View {
         .background(Color.paper)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onDisappear(perform: save)
+        .onDisappear {
+            guard deleting else { save(); return }
+            // Once the sheet has gone, as it can't show a task that isn't there.
+            let copy = TaskCopy(task), ctx = ctx
+            withAnimation(.snappy) { ctx.delete(task) }
+            try? ctx.save()
+            app.show("Task deleted") { copy.bringBack(ctx) }
+        }
     }
 
     // MARK: Chips: repeat and mode
@@ -132,6 +145,7 @@ struct TaskDetailSheet: View {
                 }
                 .modifier(ChipStyle())
             }
+            if !task.repeats && !task.done { day }
             if task.repeats {
                 Menu {
                     Button("Once a day") { task.setTarget(0); save() }
@@ -144,6 +158,22 @@ struct TaskDetailSheet: View {
             }
         }
         .font(.subheadline)
+    }
+
+    /// The day it's planned for. It stays in the list either way; on its day it goes to the top.
+    private var day: some View {
+        let cal = Calendar.current
+        return Menu {
+            ForEach(0..<7, id: \.self) { n in
+                let d = cal.date(byAdding: .day, value: n, to: .now)!
+                Button(n == 0 ? "Today" : n == 1 ? "Tomorrow" : d.formatted(.dateTime.weekday(.wide))) { task.focusDay = TaskItem.dayKey(d); save() }
+            }
+            Divider()
+            Button("No day") { task.focusDay = ""; save() }
+        } label: {
+            chip(task.isFocus() ? "Today" : task.plannedLabel() ?? "No day", systemImage: "calendar")
+        }
+        .accessibilityLabel("Day: \(task.isFocus() ? "Today" : task.plannedLabel() ?? "none")")
     }
 
     private func makeHabit(_ on: Bool) {
@@ -289,6 +319,7 @@ struct TaskDetailSheet: View {
                     if ticked { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.paper) }
                 }
                 .frame(width: 22, height: 22)
+                .contentShape(Rectangle().inset(by: -9))
             }
             .buttonStyle(.plain)
             .disabled(!today)
@@ -410,9 +441,11 @@ struct TaskCircle: View {
                 }
             }
             .frame(width: size, height: size)
+            // A finger needs more room than the circle takes.
+            .contentShape(Rectangle().inset(by: min((size - 44) / 2, 0)))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(task.done ? "Mark not done" : "Mark done")
+        .accessibilityLabel(task.done ? "Mark \(task.title) not done" : "Mark \(task.title) done")
         .accessibilityValue(of > 0 ? "\(n) of \(of) steps" : "")
         .sensoryFeedback(.success, trigger: task.done) { _, new in new }
     }

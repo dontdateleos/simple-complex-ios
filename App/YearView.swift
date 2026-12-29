@@ -19,7 +19,7 @@ struct YearSheet: View {
                     if ProcessInfo.processInfo.arguments.contains("-shotShare"), let image {
                         image.resizable().scaledToFit().shadow(color: .black.opacity(0.15), radius: 16, y: 8)
                     }
-                    YearCard(data: data, modes: modes)
+                    YearCard(data: data, modes: key)
                     HStack(spacing: 10) {
                         stat(data.on >= 3600 ? "\(Int(data.on / 3600).formatted())h" : fmt(data.on), "on this year")
                         stat(data.topMode.flatMap { id in modes.first { $0.id == id }?.name } ?? "–",
@@ -55,6 +55,9 @@ struct YearSheet: View {
         }
     }
 
+    /// The modes the dots need: yours, and any deleted one that still has a day.
+    private var key: [Mode] { modes.filter { !$0.isGone || data.days.contains($0.id) } }
+
     private func stat(_ big: String, _ small: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(big).font(.title2.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.6)
@@ -88,16 +91,16 @@ struct YearSheet: View {
                     .font(.subheadline).foregroundStyle(mute)
             }
             .padding(.top, 30)
-            YearPrint(data: data, modes: modes)
+            YearPrint(data: data, modes: key)
                 .padding(.top, 20)
             HStack(alignment: .bottom) {
                 Text("\(data.tracked) DAYS TRACKED\n\(data.longest) DAY RUN")
                 Spacer()
                 // The key to the colours, two to a line.
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
-                    ForEach(Array(stride(from: 0, to: modes.count, by: 2)), id: \.self) { i in
+                    ForEach(Array(stride(from: 0, to: key.count, by: 2)), id: \.self) { i in
                         GridRow {
-                            ForEach(modes[i..<min(i + 2, modes.count)]) { m in
+                            ForEach(key[i..<min(i + 2, key.count)]) { m in
                                 HStack(spacing: 5) {
                                     RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 8, height: 8)
                                     Text(m.name.uppercased()).lineLimit(1)
