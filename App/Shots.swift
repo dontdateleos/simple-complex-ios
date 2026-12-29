@@ -194,7 +194,7 @@ enum Shots {
         if let hex = arg("-shotColour") { build.colorHex = "#" + hex }
         // `-shotLater 1`: something that comes back on another day.
         if arg("-shotLater") == "1" {
-            let t = TaskItem(modeID: build.id, projectID: nil, title: "Send the weekly update")
+            let t = TaskItem(modeID: admin.id, projectID: nil, title: "Send the weekly update")
             t.setRepeat([Weekday.of(now) % 7 + 1])
             ctx.insert(t)
         }

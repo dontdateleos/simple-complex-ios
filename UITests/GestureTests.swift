@@ -97,6 +97,36 @@ final class GestureTests: XCTestCase {
     }
 
     @MainActor
+    func testNotTodayOpensAndDeletes() {
+        let app = open("-shots", "focus", "-shotMode", "Admin", "-shotLater", "1")
+        let line = app.buttons["Not today · 1"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20))
+        line.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send the weekly update'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        row.tap()
+        let delete = app.buttons["Delete task"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 6))
+        for _ in 1...4 where !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 6))
+        XCTAssertTrue(gone(line), "it was the only one")
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 6), "and back")
+    }
+
+    @MainActor
+    func testTheFieldReadsTheDay() {
+        let app = open("-shots", "focus", "-shotMode", "Work")
+        let field = app.textFields["Task for Work"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        if !field.isHittable { app.swipeUp() }
+        field.tap()
+        field.typeText("Post the parcel tomorrow\n")
+        XCTAssertTrue(task("Post the parcel", app).waitForExistence(timeout: 6))
+    }
+
+    @MainActor
     func testCaptureReadsTheDay() {
         let app = open("-shots", "capture", "-shotMode", "Admin")
         let box = app.textViews.firstMatch

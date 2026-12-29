@@ -119,8 +119,9 @@ jobs:
           shot n-unsure   -shots focus -shotMode Work -shotUnsure 1
           shot n-day      -shots day -shotMode Build
           shot n-add      -shots add -shotMode Build
-          shot n-seven    -shots focus -shotMode Build -shotModes 7 -shotLater 1
+          shot n-seven    -shots focus -shotMode Build -shotModes 7
           shot n-eleven   -shots focus -shotMode Build -shotModes 11
+          shot v-later    -shots focus -shotMode Admin -shotLater 1
           shot n-pink     -shots focus -shotMode Build -shotColour D2667A
           shot n-olive    -shots focus -shotMode Build -shotColour 8E9A5B -shotEvening 1
           shot n-swipe    -shots swipe -shotMode Build
@@ -134,7 +135,8 @@ jobs:
           shot n-xl-empty   -shots focus -shotMode Admin -shotEmpty 1
           shot n-xl-welcome -shots focus -shotMode Build -shotWelcome 1
           shot n-xl-swipe   -shots swipe -shotMode Build
-          shot n-xl-time    -shots time -shotMode Build
+          shot v-xl-time    -shots time -shotMode Build
+          shot v-xl-day     -shots day -shotMode Build
           shot n-xl-capture -shots capture -shotMode Admin -shotWords 1
           shot n-xl-modes   -shots modes -shotMode Build
           shot n-xl-detail  -shots detail -shotMode Off
