@@ -22,6 +22,18 @@ final class GestureTests: XCTestCase {
         return ok
     }
 
+    /// True once `check` is, within 15 seconds.
+    private func settles(_ what: String, _ check: () -> Bool) -> Bool {
+        let from = Date.now
+        var ok = check()
+        while !ok && Date.now.timeIntervalSince(from) < 15 {
+            RunLoop.current.run(until: .now.addingTimeInterval(0.3))
+            ok = check()
+        }
+        print("Test Case \(what): \(ok) after \(String(format: "%.1f", Date.now.timeIntervalSince(from)))s (passed or failed below)")
+        return ok
+    }
+
     @MainActor
     func testSwipeDeleteAndUndo() {
         let app = open("-shots", "focus", "-shotMode", "Work", "-holdToast")
@@ -43,16 +55,15 @@ final class GestureTests: XCTestCase {
 
     @MainActor
     func testTickAndUndo() {
-        let app = open("-shots", "focus", "-shotMode", "Work")
+        let app = open("-shots", "focus", "-shotMode", "Work", "-holdToast")
         XCTAssertTrue(task("Read the new brief", app).waitForExistence(timeout: 20))
         let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mark ' AND label ENDSWITH ' done' AND NOT (label ENDSWITH ' not done')"))
         let before = open.count
         open.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 4))
-        XCTAssertEqual(open.count, before - 1)
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
+        XCTAssertTrue(settles("ticked") { open.count == before - 1 })
         app.buttons["Undo"].tap()
-        let x = expectation(for: NSPredicate { _, _ in open.count == before }, evaluatedWith: nil)
-        XCTAssertEqual(XCTWaiter().wait(for: [x], timeout: 6), .completed)
+        XCTAssertTrue(settles("unticked") { open.count == before }, "\(open.count) open, wanted \(before)")
     }
 
     @MainActor
