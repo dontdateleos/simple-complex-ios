@@ -79,10 +79,21 @@ enum Clock {
     /// `stopping`: you're pausing it yourself, so it ends now, not at your last tap.
     @discardableResult
     static func settle(_ ctx: ModelContext, now: Date = .now, stopping: Bool = false) -> Bool {
-        let was = isRunning
+        let was = isRunning, since = runningSince
         settleCalendar?(ctx, now)
+        if stopping, was, !isRunning, let since, let ask = overrun(since: since, until: now, ctx) { unsure.append(ask) }
         if !stopping { autoStopIfIgnored(ctx, now: now) }
         return was && !isRunning
+    }
+
+    /// An event ended and stopped the clock, and you're only pausing it now: the time in between, to ask about.
+    /// Under five minutes isn't worth a question.
+    private static func overrun(since: Date, until now: Date, _ ctx: ModelContext) -> Unsure? {
+        var latest = FetchDescriptor<Session>(predicate: #Predicate { $0.end > since && $0.end <= now }, sortBy: [SortDescriptor(\.end, order: .reverse)])
+        latest.fetchLimit = 1
+        guard let s = try? ctx.fetch(latest).first, now.timeIntervalSince(s.end) >= 300,
+              Store.mode(s.modeID, ctx)?.isRest != true else { return nil }
+        return Unsure(mode: s.modeID, pieces: [.init(project: s.projectID, start: s.end, end: now)], counted: false, afterEvent: true)
     }
 
     /// Whether the Still working? question has gone 15 minutes without an answer.
@@ -343,6 +354,24 @@ enum Clock {
             else { stints.append((s.start, s.end)) }
         }
         return stints.filter { $0.end.timeIntervalSince($0.start) >= 300 }.count + 1
+    }
+
+    /// Every day at once, with nothing counted twice: one pass over the sessions, not a search for each day.
+    static func byDay(_ sessions: [Session]) -> [Date: [Span]] {
+        let cal = Calendar.current
+        var out: [Date: [Span]] = [:]
+        func add(_ id: UUID, _ mode: UUID, _ start: Date, _ end: Date, live: Bool, _ project: UUID?) {
+            var a = start
+            while a < end {
+                let day = cal.startOfDay(for: a)
+                let b = min(end, cal.date(byAdding: .day, value: 1, to: day)!)
+                out[day, default: []].append(Span(id: id, modeID: mode, start: a, end: b, live: live, projectID: project))
+                a = b
+            }
+        }
+        for s in sessions { add(s.id, s.modeID, s.start, s.end, live: false, s.projectID) }
+        if let m = activeModeID { for p in pieces(until: .now) { add(UUID(), m, p.start, p.end, live: true, p.project) } }
+        return out.mapValues(Span.flat)
     }
 
     static func totals(on day: Date, _ ctx: ModelContext) -> [UUID: TimeInterval] {

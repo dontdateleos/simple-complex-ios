@@ -127,6 +127,7 @@ private struct ModeEditor: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Colour")
+                .accessibilityValue(Palette.name(mode.colorHex))
                 .accessibilityHint(showColours ? "Hides the colours" : "Shows the colours")
                 TextField("Name", text: $mode.name).font(.title3.weight(.bold))
                 Button { move(-1) } label: { Image(systemName: "arrow.up") }.disabled(isFirst).buttonStyle(.borderless)
@@ -141,7 +142,8 @@ private struct ModeEditor: View {
                                 .overlay(RoughCircle().stroke(Color.ink, lineWidth: hex.uppercased() == mode.colorHex.uppercased() ? 3 : 0).padding(-3))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Colour \(hex)")
+                        .accessibilityLabel(Palette.name(hex))
+                        .accessibilityAddTraits(hex.uppercased() == mode.colorHex.uppercased() ? .isSelected : [])
                     }
             }
             .padding(.vertical, 6)

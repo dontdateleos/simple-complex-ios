@@ -4,37 +4,48 @@ import SwiftData
 
 /// Today, this week and every past day in one scroll.
 struct TimeSheet: View {
+    /// Where it opens.
+    enum Place: String, Identifiable {
+        case today, week, history
+        var id: String { rawValue }
+    }
+    var opensAt = Place.today
+
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
     @Environment(AppModel.self) private var app
     @Query(sort: \Mode.order) private var modes: [Mode]
-    @Query(sort: \Session.start, order: .reverse) private var sessions: [Session]
+    @Query private var sessions: [Session]
     @Query private var tasks: [TaskItem]
     @Query(sort: \Project.order) private var projects: [Project]
-    @State private var filter: UUID?
     @State private var tick = 0
     @State private var editing: TimeEditTarget?
-    @State private var showYear = false
-    @State private var showExport = false
-    /// The past day being fixed.
-    @State private var openDay: PastDay?
 
-    private let refresh = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+    /// The numbers are in minutes, so once a minute keeps them right.
+    private let refresh = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        // Read, so the numbers redraw on each tick, and the lists you've opened stay open.
-        let _ = tick
+        // Changes on each tick and with any session, so the numbers redraw then and only then, and the lists you've opened stay open.
+        let stamp = self.stamp
         NavigationStack {
+            ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     today
-                    week
+                    TimeWeek(stamp: stamp).id(Place.week)
                     letGoList
-                    history
+                    TimeHistory(stamp: stamp).id(Place.history)
                 }
                 .padding(.horizontal, 22)
                 .padding(.bottom, 48)
+            }
+            .task {
+                guard opensAt != .today else { return }
+                // Once it's laid out, or there's nowhere to go yet.
+                try? await Task.sleep(for: .milliseconds(350))
+                withAnimation(.snappy) { scroll.scrollTo(opensAt, anchor: .top) }
+            }
             }
             .background(Color.paper)
             .navigationTitle("Today")
@@ -46,18 +57,17 @@ struct TimeSheet: View {
         }
         .onReceive(refresh) { _ in if app.runningSince != nil { tick += 1 } }
         .sheet(item: $editing) { TimeEditSheet(target: $0) { tick += 1 } }
-        .sheet(isPresented: $showYear) { YearSheet() }
-        .sheet(isPresented: $showExport) { ExportSheet() }
-        .sheet(item: $openDay) { DaySheet(day: $0.start) }
-        #if DEBUG
-        .onAppear { if Shots.screen == "day" { openDay = PastDay(start: Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: .now))!) } }
-        #endif
         .overlay(alignment: .bottom) { ToastBar() }
     }
 
-    private func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
-    private func name(_ id: UUID) -> String { modes.first { $0.id == id }?.name ?? "Deleted mode" }
-    private func isRest(_ id: UUID) -> Bool { Store.restIDs(modes).contains(id) }
+    private var look: ModeLook { ModeLook(modes: modes, projects: projects) }
+
+    private var stamp: Int {
+        var h = Hasher()
+        h.combine(tick); h.combine(app.runningSince); h.combine(app.projectID)
+        for s in sessions { h.combine(s.id); h.combine(s.start); h.combine(s.end); h.combine(s.modeID); h.combine(s.projectID) }
+        return h.finalize()
+    }
 
     // MARK: Projects
 
@@ -86,21 +96,13 @@ struct TimeSheet: View {
         return out
     }
 
-    /// A stretch's colour on a day strip: its project's shade, or the plain mode colour on days with no project time.
-    private func shade(_ s: Span, among spans: [Span]) -> Color {
-        guard let m = modes.first(where: { $0.id == s.modeID }) else { return color(s.modeID) }
-        let mine = projects.filter { $0.modeID == m.id }.map(\.id)
-        guard spans.contains(where: { $0.modeID == m.id && $0.projectID.map(mine.contains) == true }) else { return color(m.id) }
-        return Palette.shade(m.colorHex, s.projectID.flatMap { mine.firstIndex(of: $0) })
-    }
-
     // MARK: Today
 
     private var today: some View {
         let spans = Clock.spans(on: .now, ctx)
         let totals = spans.reduce(into: [UUID: TimeInterval]()) { $0[$1.modeID, default: 0] += $1.duration }
         let sum = totals.values.reduce(0, +)
-        let rest = totals.filter { isRest($0.key) }.values.reduce(0, +)
+        let rest = totals.filter { look.isRest($0.key) }.values.reduce(0, +)
         let maxT = max(totals.values.max() ?? 1, 1)
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -109,7 +111,7 @@ struct TimeSheet: View {
                 .padding(.bottom, 14)
 
             let gaps = FixTime.gaps(spans)
-            DayStrip(spans: spans, day: .now, color: { shade($0, among: spans) }, height: 52, showNow: true, gaps: gaps)
+            DayStrip(spans: spans, day: .now, color: { look.shade($0, among: spans) }, height: 52, showNow: true, gaps: gaps)
             HStack {
                 Text("12am"); Spacer(); Text("6am"); Spacer(); Text("12pm"); Spacer(); Text("6pm"); Spacer(); Text("12am")
             }
@@ -196,11 +198,11 @@ struct TimeSheet: View {
             DisclosureGroup("Let go (\(gone.count))") {
                 ForEach(gone) { t in
                     HStack(spacing: 12) {
-                        RoughCircle().fill(color(t.modeID)).frame(width: 10, height: 10)
+                        RoughCircle().fill(look.color(t.modeID)).frame(width: 10, height: 10)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title)
                             let left = 30 - (Calendar.current.dateComponents([.day], from: t.letGoAt ?? .now, to: .now).day ?? 0)
-                            Text("\(name(t.modeID)) · gone in \(max(left, 1)) day\(left == 1 ? "" : "s")").font(.footnote).foregroundStyle(Color.mute)
+                            Text("\(look.name(t.modeID)) · gone in \(max(left, 1)) day\(left == 1 ? "" : "s")").font(.footnote).foregroundStyle(Color.mute)
                         }
                         Spacer()
                         Button("Bring back") { t.restore(); try? ctx.save() }
@@ -214,14 +216,43 @@ struct TimeSheet: View {
             .padding(.top, 24)
         }
     }
+}
 
-    // MARK: Week
+/// A mode's name and colour by its id, for the parts of Time.
+@MainActor
+private struct ModeLook {
+    let modes: [Mode]
+    let projects: [Project]
 
-    private var week: some View {
+    func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
+    func name(_ id: UUID) -> String { modes.first { $0.id == id }?.name ?? "Deleted mode" }
+    func isRest(_ id: UUID) -> Bool { Store.restIDs(modes).contains(id) }
+
+    /// A stretch's colour on a day strip: its project's shade, or the plain mode colour on days with no project time.
+    func shade(_ s: Span, among spans: [Span]) -> Color {
+        guard let m = modes.first(where: { $0.id == s.modeID }) else { return color(s.modeID) }
+        let mine = projects.filter { $0.modeID == m.id }.map(\.id)
+        guard spans.contains(where: { $0.modeID == m.id && $0.projectID.map(mine.contains) == true }) else { return color(m.id) }
+        return Palette.shade(m.colorHex, s.projectID.flatMap { mine.firstIndex(of: $0) })
+    }
+}
+
+// MARK: - Week
+
+/// The last seven days in dots. A view of its own, so it isn't worked out again unless `stamp` changes.
+private struct TimeWeek: View {
+    let stamp: Int
+    @Environment(\.modelContext) private var ctx
+    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query private var tasks: [TaskItem]
+    @State private var showYear = false
+
+    var body: some View {
         let cal = Calendar.current
         let days = (0..<7).map { cal.date(byAdding: .day, value: $0 - 6, to: .now)! }
         let tots = days.map { Clock.totals(on: $0, ctx) }
         let recap = Recap.make(ctx, modes: modes)
+        let name = { (id: UUID) in modes.first { $0.id == id }?.name ?? "Deleted mode" }
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -249,29 +280,62 @@ struct TimeSheet: View {
                     .padding(.top, 10)
             }
         }
+        .sheet(isPresented: $showYear) { YearSheet() }
+    }
+}
+
+// MARK: - History
+
+/// Every past day. A view of its own, so ninety days aren't worked out again unless `stamp` changes.
+private struct TimeHistory: View {
+    let stamp: Int
+    @Query(sort: \Mode.order) private var modes: [Mode]
+    @Query private var sessions: [Session]
+    @Query private var tasks: [TaskItem]
+    @Query(sort: \Project.order) private var projects: [Project]
+    @State private var filter: UUID?
+    /// How many days are listed.
+    @State private var shown = 90
+    @State private var showExport = false
+    /// The past day being fixed.
+    @State private var openDay: PastDay?
+
+    private struct Row: Identifiable {
+        let day: Date
+        let spans: [Span]
+        let done: [TaskItem]
+        var id: Date { day }
+        var isEmpty: Bool { spans.isEmpty && done.isEmpty }
     }
 
-    // MARK: History
-
-    private var history: some View {
+    /// Newest first. The last two weeks have every day, tracked or not, so a day you forgot can still be filled in.
+    private func rows() -> [Row] {
         let cal = Calendar.current
-        var dayStarts = Set(sessions.map { cal.startOfDay(for: $0.start) })
-        if var day = app.runningSince.map({ cal.startOfDay(for: $0) }) {
-            while day <= .now { dayStarts.insert(day); day = cal.date(byAdding: .day, value: 1, to: day)! }
+        let spans = Clock.byDay(sessions)
+        let done = TaskItem.cleared(tasks, since: .distantPast)
+        var days = Set(spans.keys).union(done.keys)
+        let today = cal.startOfDay(for: .now)
+        if filter == nil, let first = ([days.min()] + tasks.map { cal.startOfDay(for: $0.createdAt) }).compactMap({ $0 }).min() {
+            for back in 1...14 {
+                if let d = cal.date(byAdding: .day, value: -back, to: today), d >= first { days.insert(d) }
+            }
         }
-        let done = tasks.filter { $0.done && $0.doneAt != nil }
-        done.forEach { dayStarts.insert(cal.startOfDay(for: $0.doneAt!)) }
-        let list = dayStarts.sorted(by: >).prefix(90)
+        return days.sorted(by: >).map { d in
+            Row(day: d, spans: (spans[d] ?? []).filter { filter == nil || $0.modeID == filter },
+                done: (done[d] ?? []).filter { filter == nil || $0.modeID == filter })
+        }
+        .filter { filter == nil || !$0.isEmpty }
+    }
+
+    var body: some View {
+        let look = ModeLook(modes: modes, projects: projects)
+        let cal = Calendar.current
         let cut = cal.date(byAdding: .day, value: -29, to: cal.startOfDay(for: .now))!
-        let rows: [(Date, [Span], [TaskItem])] = list.map { d in
-            let sp = Clock.spans(on: d, ctx).filter { filter == nil || $0.modeID == filter }
-            let dn = done.filter { cal.isDate($0.doneAt!, inSameDayAs: d) && (filter == nil || $0.modeID == filter) }
-            return (d, sp, dn)
-        }.filter { !$0.1.isEmpty || !$0.2.isEmpty }
-        let recent = rows.filter { $0.0 >= cut }
-        let tracked = recent.map { $0.1.reduce(0) { $0 + $1.duration } }.reduce(0, +)
-        let active = recent.filter { !$0.1.isEmpty }.count
-        let cleared = recent.map { $0.2.count }.reduce(0, +)
+        let rows = self.rows()
+        let recent = rows.filter { $0.day >= cut }
+        let tracked = recent.map { $0.spans.reduce(0) { $0 + $1.duration } }.reduce(0, +)
+        let active = recent.filter { !$0.spans.isEmpty }.count
+        let cleared = recent.map { $0.done.count }.reduce(0, +)
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -287,7 +351,7 @@ struct TimeSheet: View {
                 }
             }
             .padding(.top, 20)
-            Text(rows.isEmpty ? "Your days land here once you run the clock or clear tasks." : "Last 30 days" + (filter.map { " in \(name($0))" } ?? "") + ".")
+            Text(rows.allSatisfy(\.isEmpty) ? "Your days land here once you run the clock or clear tasks." : "Last 30 days" + (filter.map { " in \(look.name($0))" } ?? "") + ".")
                 .foregroundStyle(Color.mute).padding(.top, 4)
 
             Beside {
@@ -305,45 +369,61 @@ struct TimeSheet: View {
             }
             .scrollIndicators(.hidden)
 
-            ForEach(rows, id: \.0) { d, sp, dn in
-                let total = sp.reduce(0) { $0 + $1.duration }
-                let byMode = sp.reduce(into: [UUID: TimeInterval]()) { $0[$1.modeID, default: 0] += $1.duration }
-                VStack(alignment: .leading, spacing: 8) {
-                    Button { openDay = PastDay(start: d) } label: {
-                    HStack(spacing: 8) {
-                        Text(label(d)).font(.headline).foregroundStyle(Color.ink)
-                        Spacer()
-                        Text([total >= 60 ? fmt(total) : nil, dn.isEmpty ? nil : "\(dn.count) cleared"].compactMap { $0 }.joined(separator: " · "))
-                            .foregroundStyle(Color.mute).monospacedDigit()
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
-                    }
-                    .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens the day, to fix its times")
-                    if !sp.isEmpty {
-                        DayStrip(spans: sp, day: d, color: { shade($0, among: sp) }, height: 18, showNow: false)
-                        FlowRow(items: byMode.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }) { k, v in
-                            HStack(spacing: 6) { RoughCircle().fill(color(k)).frame(width: 9, height: 9); Text("\(name(k)) \(fmt(v))") }
-                                .font(.subheadline).foregroundStyle(Color.mute)
-                        }
-                    }
-                    if !dn.isEmpty {
-                        DisclosureGroup("\(dn.count) task\(dn.count == 1 ? "" : "s") cleared") {
-                            VStack(alignment: .leading, spacing: 4) {
-                                ForEach(dn.sorted { $0.doneAt! < $1.doneAt! }) { t in
-                                    Text("\(t.title)  ·  \(name(t.modeID))").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                            .padding(.top, 4)
-                        }
-                        .font(.subheadline).tint(Color.mute)
-                    }
+            ForEach(rows.prefix(shown)) { row($0, look) }
+            if rows.count > shown {
+                Button { shown += 90 } label: {
+                    Text("Show more").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .contentShape(Rectangle())
                 }
-                .padding(.vertical, 16)
-                .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+                .buttonStyle(.plain)
             }
         }
+        .sheet(isPresented: $showExport) { ExportSheet() }
+        .sheet(item: $openDay) { DaySheet(day: $0.start) }
+        #if DEBUG
+        .onAppear { if Shots.screen == "day" { openDay = PastDay(start: Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: .now))!) } }
+        #endif
+    }
+
+    private func row(_ r: Row, _ look: ModeLook) -> some View {
+        let total = r.spans.reduce(0) { $0 + $1.duration }
+        let byMode = r.spans.reduce(into: [UUID: TimeInterval]()) { $0[$1.modeID, default: 0] += $1.duration }
+        let sum = [total >= 60 ? fmt(total) : nil, r.done.isEmpty ? nil : "\(r.done.count) cleared"].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { openDay = PastDay(start: r.day) } label: {
+                HStack(spacing: 8) {
+                    Text(label(r.day)).font(.headline).foregroundStyle(r.isEmpty ? Color.mute : Color.ink)
+                    Spacer()
+                    Text(r.isEmpty ? "Nothing tracked" : sum)
+                        .foregroundStyle(Color.mute).monospacedDigit()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(r.isEmpty ? "Opens the day, to add time" : "Opens the day, to fix its times")
+            if !r.spans.isEmpty {
+                DayStrip(spans: r.spans, day: r.day, color: { look.shade($0, among: r.spans) }, height: 18, showNow: false)
+                FlowRow(items: byMode.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }) { k, v in
+                    HStack(spacing: 6) { RoughCircle().fill(look.color(k)).frame(width: 9, height: 9); Text("\(look.name(k)) \(fmt(v))") }
+                        .font(.subheadline).foregroundStyle(Color.mute)
+                }
+            }
+            if !r.done.isEmpty {
+                DisclosureGroup("\(r.done.count) task\(r.done.count == 1 ? "" : "s") cleared") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(r.done.sorted { ($0.doneAt ?? $0.createdAt) < ($1.doneAt ?? $1.createdAt) }) { t in
+                            Text("\(t.title)  ·  \(look.name(t.modeID))").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                .font(.subheadline).tint(Color.mute)
+            }
+        }
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
     }
 
     private func stat(_ big: String, _ small: String) -> some View {
@@ -524,8 +604,8 @@ struct Recap {
         }
         if let top = byMode.max(by: { $0.value < $1.value }) { r.top = top.key; r.topTime = top.value }
         let start = cal.startOfDay(for: cal.date(byAdding: .day, value: -6, to: .now)!)
-        let done = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.done }))) ?? []
-        r.cleared = done.filter { ($0.doneAt ?? .distantPast) >= start }.count
+        let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
+        r.cleared = TaskItem.cleared(tasks, since: start).values.reduce(0) { $0 + $1.count }
         return r
     }
 

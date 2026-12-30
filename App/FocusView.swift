@@ -16,7 +16,7 @@ struct FocusView: View {
 
     @State private var projectFilter: UUID?
     @State private var newTask = ""
-    @State private var showTime = false
+    @State private var showTime: TimeSheet.Place?
     @State private var showCapture = false
     @State private var showModes = false
     @State private var confirmDelete: Mode?
@@ -81,7 +81,7 @@ struct FocusView: View {
 
             ToastBar()
         }
-        .sheet(isPresented: $showTime) { TimeSheet() }
+        .sheet(item: $showTime) { TimeSheet(opensAt: $0) }
         .sheet(isPresented: $showCapture) {
             CaptureSheet(defaultMode: current?.id, defaultProject: projectFilter)
                 .presentationDetents([.medium, .large])
@@ -108,7 +108,7 @@ struct FocusView: View {
                 Shots.seed(ctx)
                 app.refresh()
                 if let v = Shots.view { app.viewID = Store.modes(ctx).first { $0.name.lowercased() == v }?.id }
-                showTime = screen == "time" || screen == "day"
+                showTime = screen == "time" || screen == "day" ? .today : TimeSheet.Place(rawValue: screen)
                 showCapture = screen == "capture"
                 showModes = screen == "modes" || screen == "grok" || screen == "fold"
                 showWrap = screen == "wrap"
@@ -213,7 +213,7 @@ struct FocusView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .animation(.easeInOut(duration: 0.45), value: current?.id)
 
-                    timerRow(running: running, elapsed: elapsed, block: block, today: todayHere, rest: rest, on: on)
+                    timerRow(running: running, elapsed: elapsed, block: block, today: todayHere, rest: rest, on: on, pill: Palette.pill(hex))
                         .padding(.top, 10)
 
                     // Running, the line says which block and what's left; the block's ticks are in the pill.
@@ -264,7 +264,6 @@ struct FocusView: View {
         HStack {
             Text(now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                 .font(.subheadline)
-                .opacity(0.85)
             Spacer()
             Button { showCapture = true } label: {
                 Image(systemName: "plus").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44)
@@ -278,7 +277,7 @@ struct FocusView: View {
         }
     }
 
-    private func timerRow(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, rest: Bool, on: Color) -> some View {
+    private func timerRow(running: Bool, elapsed: TimeInterval, block: TimeInterval, today: TimeInterval, rest: Bool, on: Color, pill: Color) -> some View {
         HStack(spacing: 8) {
             if rest, running, let since = app.runningSince {
                 // Off has no clock to watch: just when it started.
@@ -305,7 +304,6 @@ struct FocusView: View {
                         .tracking(-1)
                     Text("today").font(.subheadline)
                 }
-                .opacity(0.9)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityElement(children: .combine)
@@ -318,13 +316,13 @@ struct FocusView: View {
                         RoughCircle().fill(Color(hex: other.colorHex)).frame(width: 10, height: 10)
                             .overlay(RoughCircle().stroke(on.opacity(0.5), lineWidth: 1.5))
                         Text(other.name).fontWeight(.semibold)
-                        Text(since, style: .timer).monospacedDigit().opacity(0.85)
+                        Text(since, style: .timer).monospacedDigit()
                     }
                     .font(.subheadline)
                     .lineLimit(1)
                     .padding(.horizontal, 14)
                     .frame(height: 40)
-                    .background(on.opacity(0.15), in: Capsule())
+                    .background(pill, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clock running in \(other.name). Go back to it")
@@ -352,18 +350,18 @@ struct FocusView: View {
                         .accessibilityHidden(true)
                     } else {
                         // Stopped, it's only the length you've picked: "of 60m" beside today's time read as a missed goal.
-                        if running { Text("+\(fmt(elapsed - block)) over").opacity(0.85) }
-                        else { Image(systemName: "timer").font(.system(size: 14, weight: .semibold)).opacity(0.85) }
+                        if running { Text("+\(fmt(elapsed - block)) over") }
+                        else { Image(systemName: "timer").font(.system(size: 14, weight: .semibold)) }
                     }
                     Text(app.block == 120 ? "2h" : "\(app.block)m").fontWeight(.semibold)
-                    if !running { Text("block").opacity(0.85) }
+                    if !running { Text("block") }
                 }
                 .font(.subheadline)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 14)
                 .frame(height: 40)
-                .background(on.opacity(0.15), in: Capsule())
+                .background(pill, in: Capsule())
             }
             .accessibilityLabel(running && elapsed <= block ? "Block length, \(fmt(block)). \(fmt(max(block - elapsed, 0))) left" : "Focus block, \(fmt(block))")
             }
@@ -371,7 +369,7 @@ struct FocusView: View {
                 Image(systemName: running ? "pause.fill" : "play")
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: 40, height: 40)
-                    .background(on.opacity(0.15), in: RoughCircle())
+                    .background(pill, in: RoughCircle())
             }
             .accessibilityLabel(running ? "Pause the clock" : runningElsewhere != nil ? "Switch the clock to \(current?.name ?? "this mode")" : "Start the clock")
             .sensoryFeedback(.impact(weight: .medium), trigger: running)
@@ -394,7 +392,6 @@ struct FocusView: View {
         .font(.caption2.weight(.semibold))
         .tracking(2.5)
         .textCase(.uppercase)
-        .opacity(0.92)
     }
 
     /// The bar; once today's goal is met it ends in a tick.
@@ -488,7 +485,6 @@ struct FocusView: View {
                         Text(m.name)
                             .font(.caption)
                             .fontWeight(active ? .bold : .regular)
-                            .opacity(active ? 1 : 0.92)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
@@ -529,15 +525,15 @@ struct FocusView: View {
         let onTint = Palette.on(m?.colorHex ?? "#2626D1")
 
         return VStack(alignment: .leading, spacing: 0) {
-            Button { showTime = true } label: {
+            Button { showTime = .today } label: {
                 Capsule().fill(Color.line).frame(width: 40, height: 5)
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
             }
             .accessibilityLabel("Open time and history")
 
-            Deck(mode: m?.id, openWrap: { showWrap = true }, openTime: { showTime = true }).id(m?.id)
+            Deck(mode: m?.id, openWrap: { showWrap = true }, openWeek: { showTime = .week }).id(m?.id)
 
-            HabitStrip()
+            HabitStrip { openTask = $0 }
 
             // Project chips and the done count share a row. A mode with no projects has no row: the tasks start straight away.
             if !modeProjects.isEmpty {
@@ -606,7 +602,7 @@ struct FocusView: View {
 
             later
 
-            Button { showTime = true } label: {
+            Button { showTime = .today } label: {
                 HStack(spacing: 8) {
                     Text("Time and history")
                     Image(systemName: "arrow.up")
@@ -815,14 +811,30 @@ struct FocusView: View {
     private func openWrapIfAsked() {
         guard DayWrap.pending else { return }
         DayWrap.pending = false
-        showWrap = true
+        if !showWrap { alone { showWrap = true } }
+    }
+
+    /// Only one sheet can be up, and a second one asked for from outside would do nothing. So close what's open
+    /// (each keeps what you've typed), wait until it has gone, then open this one.
+    private func alone(_ open: @escaping () -> Void) {
+        guard showTime != nil || showCapture || showModes || showWrap || showYear || showExport || openTask != nil || confirmDelete != nil else { open(); return }
+        showTime = nil; showCapture = false; showModes = false; showWrap = false; showYear = false; showExport = false
+        openTask = nil; confirmDelete = nil
+        Task { @MainActor in
+            let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+            for _ in 0..<30 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if window?.rootViewController?.presentedViewController == nil { break }
+            }
+            open()
+        }
     }
 
     /// The Add task control asked for Quick capture.
     private func openCaptureIfAsked() {
         guard OpenCaptureIntent.pending else { return }
         OpenCaptureIntent.pending = false
-        showCapture = true
+        if !showCapture { alone { showCapture = true } }
     }
 
     /// Coming back to the app: if the Still working? question went unanswered, stop at the last tap. Then count this as a tap.
@@ -1046,6 +1058,7 @@ struct TaskRow: View {
         #if DEBUG
         .onAppear {
             if Shots.screen == "detail" && task.title == "Evening skincare" { open() }
+            if Shots.screen == "project" && task.title == "Pick three photos for the header" { open() }
             if Shots.pull && task.title == "Pick three photos for the header" { pull = 84 }
             if Shots.screen == "swipe" && task.title == "Send the invoice" { app.openRow = task.id }
             if Shots.screen == "undo" && task.title == "Pick three photos for the header" { delete() }

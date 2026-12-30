@@ -139,6 +139,8 @@ struct Suggestion: Decodable, Identifiable, Hashable {
 
     /// Suggestions that remove something get a warning-coloured button.
     var isDestructive: Bool { type == "remove_mode" || type == "drop_task" }
+    /// Folded, its button shows what it would do first: it removes something, or puts new tasks in place of one.
+    var opensFirst: Bool { isDestructive || payload.replaces != nil }
     /// Deletes a mode, itself or as a review's change: that asks first, as it does by hand.
     var removesMode: Bool { type == "remove_mode" || inner?.type == "remove_mode" }
 
@@ -380,7 +382,8 @@ final class GrokLink {
         return (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.modeID == id && !$0.done && !$0.isHabit }))) ?? 0
     }
 
-    private func apply(_ s: Suggestion, _ ctx: ModelContext) throws -> String {
+    /// Not private only so the tests can check it, without the server.
+    func apply(_ s: Suggestion, _ ctx: ModelContext) throws -> String {
         let p = s.payload
         let modes = Store.modes(ctx)
         let named = Store.mode(byName: p.mode, ctx)
@@ -406,6 +409,7 @@ final class GrokLink {
             let old = task(p.replaces, ctx)
             // A split keeps the old task's place in the list.
             let now = old?.createdAt ?? Date.now
+            var new: [UUID] = []
             for (i, item) in items.enumerated() {
                 let t = TaskItem(modeID: old?.modeID ?? m.id, projectID: old.map { $0.projectID } ?? proj?.id,
                                  title: CaptureParser.clean(item.title), createdAt: now.addingTimeInterval(Double(i) / 1000))
@@ -424,6 +428,13 @@ final class GrokLink {
                 t.origin = s.sender
                 if let old { t.sortKey = old.sortKey + Double(i) / 1000 }
                 ctx.insert(t)
+                new.append(t.id)
+            }
+            let copy = old.map(TaskCopy.init)
+            undo = {
+                ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []).filter { new.contains($0.id) }.forEach(ctx.delete)
+                copy?.bringBack(ctx)
+                try? ctx.save()
             }
             if let old { ctx.delete(old) }
             try? ctx.save()
@@ -438,6 +449,8 @@ final class GrokLink {
             return "Dropped"
         case "move_task":
             guard let m = named, let t = task(p.task_id, ctx) else { throw gone }
+            let copy = TaskCopy(t)
+            undo = { copy.putBack(ctx) }
             t.modeID = m.id
             t.projectID = project(p.project, in: m, ctx)?.id
             try? ctx.save()
@@ -489,6 +502,7 @@ final class GrokLink {
             guard let m = named else { throw gone }
             guard modes.count > 1 else { throw Backend.Failure(message: "That's your only mode, so it stays.") }
             let name = m.name
+            undo = Store.removable(m, ctx)
             Store.deleteMode(m, ctx)
             return "Deleted \(name)"
         case "start_mode":

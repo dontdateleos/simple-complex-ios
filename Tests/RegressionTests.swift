@@ -280,6 +280,137 @@ final class CalendarTests: ClockCase {
 }
 
 @MainActor
+final class OverrunTests: ClockCase {
+    /// Stopped before the event, so its end stops the clock again.
+    private func event(from: Double, to: Double) {
+        CalendarSwitch.apply(modeID: work.id, key: "over\(from)", start: ago(from), end: ago(to), ctx, now: ago(from - 1))
+    }
+
+    func testPausingLateAfterAnEventAsksAboutTheRest() throws {
+        event(from: 100, to: 10)
+        Clock.settle(ctx, stopping: true)
+        Clock.stop(ctx)
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertEqual(hours(sessions()) * 60, 90, accuracy: 0.1)
+        let ask = try XCTUnwrap(Clock.unsure.first)
+        XCTAssertEqual(Clock.unsure.count, 1)
+        XCTAssertEqual(ask.mode, work.id)
+        XCTAssertEqual(ask.to.timeIntervalSince(ask.from), 600, accuracy: 2)
+        XCTAssertTrue(Clock.stands(ask, ctx))
+        Clock.answer(ask, yes: true, ctx)
+        XCTAssertEqual(hours(sessions()) * 60, 100, accuracy: 0.1)
+        XCTAssertFalse(Clock.isRunning, "You paused it, so a yes doesn't start it again")
+    }
+
+    func testAMinuteOrTwoOverIsntWorthAsking() {
+        event(from: 60, to: 3)
+        Clock.settle(ctx, stopping: true)
+        XCTAssertTrue(Clock.unsure.isEmpty)
+    }
+
+    func testAnEventThatEndsByItselfAsksNothing() {
+        event(from: 100, to: 30)
+        Clock.settle(ctx)
+        XCTAssertFalse(Clock.isRunning)
+        XCTAssertTrue(Clock.unsure.isEmpty)
+    }
+
+    func testAnAskSavedBeforeStillOpens() throws {
+        let old = #"[{"id":"\#(UUID().uuidString)","mode":"\#(work.id.uuidString)","pieces":[{"start":0,"end":60}],"counted":false}]"#
+        XCTAssertNil(try JSONDecoder().decode([Unsure].self, from: Data(old.utf8)).first?.afterEvent)
+    }
+}
+
+@MainActor
+final class CountingTests: ClockCase {
+    private func task(_ title: String, days: Set<Int> = [], habit: Bool = false) -> TaskItem {
+        let t = TaskItem(modeID: work.id, projectID: nil, title: title, createdAt: at("2025-06-01 09:00"))
+        t.repeatSet = days
+        t.isHabit = habit
+        ctx.insert(t)
+        return t
+    }
+
+    func testRepeatsCountOnEachDayAndHabitsDont() {
+        let once = task("Once"), often = task("Often", days: Set(1...7)), habit = task("Habit", days: Set(1...7), habit: true)
+        once.setDone(true, on: at("2025-06-10 09:00"))
+        for d in ["2025-06-09 09:00", "2025-06-10 09:00"] { often.setDone(true, on: at(d)); habit.setDone(true, on: at(d)) }
+        // The morning after, it's open again, and yesterday still counts it.
+        often.done = false; often.doneAt = nil
+        let days = TaskItem.cleared([once, often, habit], since: .distantPast)
+        XCTAssertEqual(days[at("2025-06-10 00:00")]?.map(\.title).sorted(), ["Often", "Once"])
+        XCTAssertEqual(days[at("2025-06-09 00:00")]?.map(\.title), ["Often"])
+        XCTAssertEqual(days.count, 2)
+        XCTAssertEqual(TaskItem.cleared([once, often], since: at("2025-06-10 00:00")).count, 1)
+    }
+
+    func testACountedHabitStopsAtItsTarget() {
+        let t = task("Water", days: Set(1...7), habit: true)
+        t.target = 3
+        for _ in 1...5 { t.logOne() }
+        XCTAssertEqual(t.count(), 3)
+        XCTAssertTrue(t.done)
+    }
+
+    func testEveryDayAtOnceMatchesOneAtATime() {
+        run(work, "2025-06-10 09:00", "2025-06-10 11:00")
+        run(build, "2025-06-10 22:00", "2025-06-11 02:00")
+        ctx.insert(SimpleComplex.Session(modeID: work.id, start: at("2025-06-10 10:00"), end: at("2025-06-10 12:00")))
+        let all = Clock.byDay(sessions())
+        for d in ["2025-06-10 00:00", "2025-06-11 00:00"] {
+            let one = Clock.spans(on: at(d), ctx)
+            XCTAssertEqual(all[at(d)]?.map(\.start), one.map(\.start))
+            XCTAssertEqual(all[at(d)]?.map(\.end), one.map(\.end))
+        }
+        XCTAssertEqual(all.count, 2)
+    }
+
+    func testEveryColourHasItsOwnName() {
+        XCTAssertEqual(Set(Palette.swatches.map(Palette.name)).count, Palette.swatches.count)
+        XCTAssertFalse(Palette.swatches.map(Palette.name).contains(Palette.name("#123456")))
+    }
+}
+
+@MainActor
+final class GrokUndoTests: ClockCase {
+    private func all() -> [TaskItem] { (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? [] }
+    private func suggest(_ type: String, _ p: Suggestion.Payload) -> Suggestion {
+        Suggestion(id: "test", type: type, payload: p, note: nil, from_label: "Grok", created_at: nil)
+    }
+
+    func testASplitCanBeTakenBack() throws {
+        let t = TaskItem(modeID: build.id, projectID: site.id, title: "Big one")
+        t.note = "Keep me"
+        ctx.insert(t)
+        let id = t.id
+        let s = suggest("add_tasks", .init(mode: "Build", tasks: ["One", "Two"], replaces: id.uuidString))
+        XCTAssertTrue(s.opensFirst, "It shows what it would do first")
+        _ = try GrokLink.shared.apply(s, ctx)
+        XCTAssertEqual(Set(all().map(\.title)), ["One", "Two"])
+        try XCTUnwrap(GrokLink.shared.undo)()
+        XCTAssertEqual(all().map(\.title), ["Big one"])
+        XCTAssertEqual(all().first?.id, id)
+        XCTAssertEqual(all().first?.note, "Keep me")
+        XCTAssertEqual(all().first?.projectID, site.id)
+    }
+
+    func testAMoveAndADeletedModeCanBeTakenBack() throws {
+        let t = TaskItem(modeID: build.id, projectID: site.id, title: "Mine")
+        ctx.insert(t)
+        _ = try GrokLink.shared.apply(suggest("move_task", .init(mode: "Work", task_id: t.id.uuidString)), ctx)
+        XCTAssertEqual(t.modeID, work.id)
+        try XCTUnwrap(GrokLink.shared.undo)()
+        XCTAssertEqual(t.modeID, build.id)
+        XCTAssertEqual(t.projectID, site.id)
+        _ = try GrokLink.shared.apply(suggest("remove_mode", .init(mode: "Build")), ctx)
+        XCTAssertEqual(Store.modes(ctx).map(\.name), ["Work"])
+        try XCTUnwrap(GrokLink.shared.undo)()
+        XCTAssertEqual(Store.modes(ctx).map(\.name), ["Work", "Build"])
+        XCTAssertEqual(all().map(\.title), ["Mine"])
+    }
+}
+
+@MainActor
 final class KeepingThingsTests: ClockCase {
     private func all() -> [TaskItem] { (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? [] }
 

@@ -33,7 +33,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         let ctx = ModelContext(Store.container)
         let totals = Clock.totals(on: .now, ctx)
         let modes = Store.modes(ctx)
-        let hex = Dictionary(uniqueKeysWithValues: Store.everyMode(ctx).map { ($0.id, $0.colorHex) })
+        let hex = Dictionary(Store.everyMode(ctx).map { ($0.id, $0.colorHex) }, uniquingKeysWith: { a, _ in a })
         return WatchState(
             modes: modes.map { .init(id: $0.id, name: $0.name, hex: $0.colorHex, progress: min((totals[$0.id] ?? 0) / Clock.goal(for: $0), 1),
                                      seconds: totals[$0.id] ?? 0, goal: Clock.goal(for: $0)) },

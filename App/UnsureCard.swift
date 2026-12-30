@@ -15,7 +15,8 @@ struct UnsureCard: View {
                 .font(.title3.weight(.heavy)).tracking(-0.4)
                 .foregroundStyle(Color.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(ask.counted ? "The clock ran on after your last tap, \(when)." : "The clock stopped at your last tap, \(when).")
+            Text(ask.afterEvent == true ? "The clock stopped when the event ended, \(when)."
+                 : ask.counted ? "The clock ran on after your last tap, \(when)." : "The clock stopped at your last tap, \(when).")
                 .font(.subheadline).foregroundStyle(Color.mute)
                 .fixedSize(horizontal: false, vertical: true)
             Beside(spacing: 6) {

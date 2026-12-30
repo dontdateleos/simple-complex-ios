@@ -122,6 +122,11 @@ jobs:
           shot n-seven    -shots focus -shotMode Build -shotModes 7
           shot n-eleven   -shots focus -shotMode Build -shotModes 11
           shot v-later    -shots focus -shotMode Admin -shotLater 1
+          shot v-week     -shots week -shotMode Build
+          shot v-history  -shots history -shotMode Build
+          shot v-project  -shots project -shotMode Build
+          shot v-rust     -shots focus -shotMode Build -shotColour B8532F -shotRunning 71
+          shot v-orange   -shots focus -shotMode Admin -shotRunning 12
           shot n-pink     -shots focus -shotMode Build -shotColour D2667A
           shot n-olive    -shots focus -shotMode Build -shotColour 8E9A5B -shotEvening 1
           shot n-swipe    -shots swipe -shotMode Build

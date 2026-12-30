@@ -7,6 +7,7 @@ struct TaskDetailSheet: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
+    @Query(sort: \Project.order) private var projects: [Project]
 
     @Environment(AppModel.self) private var app
     @State private var deleting = false
@@ -24,7 +25,7 @@ struct TaskDetailSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     Spacer()
-                    Button("Done") { save(); dismiss() }
+                    Button("Done") { keepStep(); save(); dismiss() }
                         .font(.body)
                         .padding(.horizontal, 16).frame(minHeight: 40)
                         .background(Color.card, in: Capsule())
@@ -65,7 +66,7 @@ struct TaskDetailSheet: View {
                         TextField("Add a step", text: $newStep)
                             .focused($stepFocused)
                             .submitLabel(.next)
-                            .onSubmit(addStep)
+                            .onSubmit { if keepStep() { stepFocused = true } }
                     }
                     .padding(.vertical, 12)
                 }
@@ -99,7 +100,7 @@ struct TaskDetailSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onDisappear {
-            guard deleting else { save(); return }
+            guard deleting else { keepStep(); save(); return }
             // Once the sheet has gone, as it can't show a task that isn't there. A beat later again: a delete made
             // while the screen is still updating can leave the list underneath showing it.
             let copy = TaskCopy(task), ctx = ctx, app = app, task = task
@@ -131,7 +132,11 @@ struct TaskDetailSheet: View {
                 }
                 Divider()
                 ForEach(modes) { m in
-                    Button { task.modeID = m.id; task.projectID = nil; makeHabit(false) } label: {
+                    Button {
+                        // A project belongs to its mode, so it only goes when the mode changes.
+                        if m.id != task.modeID { task.modeID = m.id; task.projectID = nil }
+                        makeHabit(false)
+                    } label: {
                         if !task.isHabit && m.id == task.modeID { Label(m.name, systemImage: "checkmark") } else { Text(m.name) }
                     }
                 }
@@ -149,6 +154,7 @@ struct TaskDetailSheet: View {
                 }
                 .modifier(ChipStyle())
             }
+            if !task.isHabit { project }
             if !task.repeats && !task.done { day }
             if task.repeats {
                 Menu {
@@ -162,6 +168,27 @@ struct TaskDetailSheet: View {
             }
         }
         .font(.subheadline)
+    }
+
+    /// The project it's in. Nothing to pick from, no chip.
+    @ViewBuilder
+    private var project: some View {
+        let mine = projects.filter { $0.modeID == task.modeID }
+        if !mine.isEmpty {
+            let now = mine.first { $0.id == task.projectID }
+            Menu {
+                ForEach(mine) { p in
+                    Button { task.projectID = p.id; save() } label: {
+                        if p.id == now?.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                    }
+                }
+                Divider()
+                Button("No project") { task.projectID = nil; save() }
+            } label: {
+                chip(now?.name ?? "No project", systemImage: "folder")
+            }
+            .accessibilityLabel("Project: \(now?.name ?? "none")")
+        }
     }
 
     /// The day it's planned for. It stays in the list either way; on its day it goes to the top.
@@ -384,15 +411,17 @@ struct TaskDetailSheet: View {
         save()
     }
 
-    private func addStep() {
+    /// Adds what's typed in the step field, if anything. Closing the sheet does it too, so a step typed without Return isn't lost.
+    @discardableResult
+    private func keepStep() -> Bool {
         let t = newStep.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty else { return false }
         task.steps = task.steps + [TaskStep(title: t)]
         // A finished task with a new step isn't finished any more.
         if task.done { task.setDone(false, steps: false) }
         newStep = ""
-        stepFocused = true
         save()
+        return true
     }
 
     private func save() { try? ctx.save() }

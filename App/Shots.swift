@@ -4,7 +4,7 @@ import SwiftData
 
 /// Screenshot mode, Debug builds only. Launching with `-shots <screen>` replaces the data with a
 /// made-up day and opens one screen, so `.github/workflows/shots.yml` can photograph the app on a
-/// simulator. Screens: focus, time, capture, modes, detail (opens the Evening skincare routine),
+/// simulator. Screens: focus, time, week and history (Time, opened further down), project (a task in one), capture, modes, detail (opens the Evening skincare routine),
 /// habit (opens the Water habit), export, day (yesterday, opened to fix), add (adding time by hand), swipe (a row pulled left), undo (a task just deleted). Options: `-shotMode <mode name>` picks the mode
 /// on show, `-shotRunning <minutes>` leaves the clock running for that long.
 @MainActor

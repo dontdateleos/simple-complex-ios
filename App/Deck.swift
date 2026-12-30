@@ -6,7 +6,8 @@ import SwiftData
 struct Deck: View {
     let mode: UUID?
     let openWrap: () -> Void
-    let openTime: () -> Void
+    /// Opens Time at the week.
+    let openWeek: () -> Void
 
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
@@ -27,10 +28,10 @@ struct Deck: View {
     }
     @State private var left = Set(Store.defaults.stringArray(forKey: ProjectAsk.key) ?? [])
 
-    init(mode: UUID?, openWrap: @escaping () -> Void, openTime: @escaping () -> Void) {
+    init(mode: UUID?, openWrap: @escaping () -> Void, openWeek: @escaping () -> Void) {
         self.mode = mode
         self.openWrap = openWrap
-        self.openTime = openTime
+        self.openWeek = openWeek
         // Looking back three days is enough to remember what it was.
         let from = Calendar.current.date(byAdding: .day, value: -3, to: Calendar.current.startOfDay(for: .now))!
         let id = mode ?? UUID()
@@ -106,7 +107,7 @@ struct Deck: View {
                 case .week(let text): line(text, button: "Recap") {
                     weekSeen = Self.thisWeek
                     Store.defaults.set(weekSeen, forKey: "week.seen")
-                    openTime()
+                    openWeek()
                 }
                 }
             }

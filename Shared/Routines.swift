@@ -82,10 +82,14 @@ extension TaskItem {
 
     /// The first day its record counts from.
     var routineStart: Date {
-        let cal = Calendar.current
-        if let n = ticks["since"]?.first?.split(separator: "-").compactMap({ Int($0) }), n.count == 3,
-           let d = cal.date(from: DateComponents(year: n[0], month: n[1], day: n[2])) { return cal.startOfDay(for: d) }
-        return cal.startOfDay(for: createdAt)
+        ticks["since"]?.first.flatMap(Self.day) ?? Calendar.current.startOfDay(for: createdAt)
+    }
+
+    /// The start of the day a key like "2026-12-21" names.
+    static func day(_ key: String) -> Date? {
+        let n = key.split(separator: "-").compactMap { Int($0) }
+        guard n.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: n[0], month: n[1], day: n[2])).map(Calendar.current.startOfDay)
     }
 
     /// A one-off task is always due; a routine only on its days.
@@ -114,6 +118,23 @@ extension TaskItem {
     /// For routines: whether it was done on that day.
     func wasDone(on date: Date) -> Bool { ticks[Self.dayKey(date)]?.contains("done") == true }
 
+    /// The tasks finished on each day since `from`, for every count of them in the app. A repeating task counts on each
+    /// day it was done. Habits are left out: they have a count of their own.
+    static func cleared(_ tasks: [TaskItem], since from: Date) -> [Date: [TaskItem]] {
+        let cal = Calendar.current
+        var out: [Date: [TaskItem]] = [:]
+        for t in tasks where !t.isHabit {
+            if t.repeats {
+                for (key, marks) in t.ticks where marks.contains("done") {
+                    if let d = day(key), d >= from { out[d, default: []].append(t) }
+                }
+            } else if t.done, let at = t.doneAt, at >= from {
+                out[cal.startOfDay(for: at), default: []].append(t)
+            }
+        }
+        return out
+    }
+
     var counted: Bool { target > 1 }
 
     /// Today's count for a counted habit.
@@ -139,7 +160,8 @@ extension TaskItem {
 
     /// The pill's one-tap action: one more for a count, the next step for steps, else tick.
     func logOne(on date: Date = .now) {
-        if counted { addCount(1, on: date); return }
+        // At its target it stays there: a stray tap isn't a ninth glass.
+        if counted { if count(on: date) < target { addCount(1, on: date) }; return }
         if let next = steps(on: date).first(where: { !isTicked($0, on: date) }) { toggle(next, on: date); return }
         setDone(!done, on: date)
     }

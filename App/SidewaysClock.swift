@@ -32,7 +32,7 @@ struct SidewaysClock: View {
             let running = app.runningSince != nil && runningElsewhere == nil
             let elapsed = app.runningSince.map { tl.date.timeIntervalSince($0) } ?? 0
             let block = TimeInterval(app.block * 60)
-            let full = Color(hex: hex).mix(with: Color(hex: "#1D1C1A"), by: DayWrap.evening(tl.date, running: running))
+            let full = app.flood(hex, tl.date)
             // Rest has no block, and a stopped clock has nothing to fill: the colour takes the whole screen.
             let fill = running && !rest ? min(max(elapsed / block, 0), 1) : 1
 
@@ -51,7 +51,6 @@ struct SidewaysClock: View {
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.3)
-                                .opacity(running ? 1 : 0.62)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
@@ -63,7 +62,7 @@ struct SidewaysClock: View {
                                 Image(systemName: running ? "pause.fill" : "play")
                                     .font(.system(size: 18, weight: .semibold))
                                     .frame(width: 48, height: 48)
-                                    .background(on.opacity(0.18), in: RoughCircle())
+                                    .background(Palette.pill(hex), in: RoughCircle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(running ? "Pause the clock" : "Start the clock in \(mode?.name ?? "this mode")")
@@ -72,7 +71,6 @@ struct SidewaysClock: View {
                                 Text(caption(running: running, rest: rest, left: block - elapsed))
                                     .font(.caption2.weight(.semibold)).tracking(2.5).textCase(.uppercase)
                                     .monospacedDigit()
-                                    .opacity(0.85)
                                     .lineLimit(1)
                             }
                         }

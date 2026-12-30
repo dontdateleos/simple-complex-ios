@@ -156,4 +156,53 @@ final class GestureTests: XCTestCase {
         app.buttons["Add"].firstMatch.tap()
         XCTAssertTrue(task("Post the parcel", app).waitForExistence(timeout: 6))
     }
+
+    private func step(_ title: String, _ app: XCUIApplication) -> XCUIElement {
+        app.textFields.matching(NSPredicate(format: "value == %@", title)).firstMatch
+    }
+
+    @MainActor
+    func testAStepTypedWithoutReturnIsKept() {
+        let app = open("-shots", "detail", "-shotMode", "Off")
+        let field = app.textFields["Add a step"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        for _ in 1...3 where !field.isHittable { app.swipeUp() }
+        field.tap()
+        field.typeText("Floss")
+        let done = app.buttons["Done"].firstMatch
+        for _ in 1...3 where !done.isHittable { app.swipeDown() }
+        done.tap()
+        let row = app.buttons["Open Evening skincare"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(settles("sheet closed") { row.isHittable || !done.exists })
+        for _ in 1...3 where !row.isHittable { app.swipeUp() }
+        row.tap()
+        XCTAssertTrue(step("Floss", app).waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testAHabitStaysOpenWhenThePhoneTurns() {
+        let app = open("-shots", "focus", "-shotMode", "Work", "-holdToast")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let walk = app.buttons["Walk"].firstMatch
+        XCTAssertTrue(walk.waitForExistence(timeout: 20))
+        if !walk.isHittable { app.swipeUp() }
+        // A mis-tap can be taken back.
+        for _ in 1...3 where !walk.isHittable { app.buttons["Water"].firstMatch.swipeLeft() }
+        walk.tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(walk.waitForExistence(timeout: 10))
+        walk.press(forDuration: 1)
+        let field = app.textFields["Add a step"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        for _ in 1...3 where !field.isHittable { app.swipeUp() }
+        field.tap()
+        field.typeText("Shoes")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(settles("turned") { app.frame.width > app.frame.height })
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(settles("and back") { app.frame.width < app.frame.height })
+        XCTAssertTrue(step("Shoes", app).waitForExistence(timeout: 10), "What was typed is still there")
+    }
 }

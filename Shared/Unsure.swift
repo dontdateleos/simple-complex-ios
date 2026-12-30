@@ -15,6 +15,8 @@ struct Unsure: Codable, Identifiable, Equatable {
     var pieces: [Piece]
     /// Already in your history (you pressed Pause yourself), or left out (the app stopped the clock).
     var counted: Bool
+    /// A calendar event ended first, and you paused later: this is the time between. Optional, as older saves don't have it.
+    var afterEvent: Bool? = nil
 
     /// Your last tap, and when the clock was stopped.
     var from: Date { pieces.first?.start ?? .now }
@@ -73,10 +75,10 @@ extension Clock {
         var undo: [() -> Void] = []
         if yes && !u.counted {
             save(missing(u, ctx), in: u.mode, ctx)
-            // You were there all along, and the app only just stopped the clock: it carries on.
+            // You were there all along, and the app only just stopped the clock: it carries on. Not when you paused it yourself.
             let to = u.to
             let since = (try? ctx.fetchCount(FetchDescriptor<Session>(predicate: #Predicate { $0.end > to }))) ?? 0
-            if !isRunning && since == 0 && now.timeIntervalSince(to) < 15 * 60 {
+            if u.afterEvent != true && !isRunning && since == 0 && now.timeIntervalSince(to) < 15 * 60 {
                 touch()
                 start(u.mode, ctx, from: to)
             }

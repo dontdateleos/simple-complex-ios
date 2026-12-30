@@ -11,7 +11,7 @@ extension Color {
     static let card = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#1F1D1B") : UIColor(hex: "#EBE5DA") })
     static let line = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#2B2926") : UIColor(hex: "#E3DDD2") })
     static let ink = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#F2EEE8") : UIColor(hex: "#1D1C1A") })
-    static let mute = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#A39E95") : UIColor(hex: "#6F6A62") })
+    static let mute = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#A39E95") : UIColor(hex: "#69645C") })
 }
 
 extension UIColor {
@@ -71,6 +71,15 @@ enum Palette {
 
     /// Text colour that reads on top of a mode colour.
     static func on(_ hex: String) -> Color { isLight(hex) ? Color(hex: "#1D1C1A") : .white }
+
+    /// Behind a label or button on a mode colour: away from the text's colour, so small words read on every swatch.
+    static func pill(_ hex: String) -> Color { isLight(hex) ? .white.opacity(0.22) : .black.opacity(0.18) }
+
+    /// What VoiceOver calls a colour.
+    static func name(_ hex: String) -> String {
+        let names = ["Charcoal", "Blue", "Orange", "Pale sage", "Green", "Pink", "Mustard", "Lavender", "Sky blue", "Rust", "Plum", "Olive"]
+        return zip(swatches, names).first { $0.0 == hex.uppercased() }?.1 ?? "Your own colour"
+    }
 
     /// The drifting blob: a touch lighter than the mode colour (or darker, on light colours).
     static func tint(_ hex: String) -> Color {

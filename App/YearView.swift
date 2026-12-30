@@ -70,7 +70,7 @@ struct YearSheet: View {
 
     /// The card as a picture for sharing: a small poster, with tiny labels in the corners.
     @MainActor private func render() {
-        let ink = Color(hex: "#1D1C1A"), mute = Color(hex: "#6F6A62")
+        let ink = Color(hex: "#1D1C1A"), mute = Color(hex: "#69645C")
         let year = data.year.formatted(.number.grouping(.never))
         let corner = Font.system(size: 9, weight: .medium, design: .monospaced)
         let hours = data.on >= 3600 ? "\(Int(data.on / 3600).formatted())h" : fmt(data.on)
@@ -231,14 +231,14 @@ struct YearPrint: View {
     private let across = 25
 
     var body: some View {
-        let colours = Dictionary(uniqueKeysWithValues: modes.map { ($0.id, Color(hex: $0.colorHex)) })
+        let colours = Dictionary(modes.map { ($0.id, Color(hex: $0.colorHex)) }, uniquingKeysWith: { a, _ in a })
         VStack(spacing: 2.5) {
             ForEach(Array(stride(from: 0, to: data.days.count, by: across)), id: \.self) { start in
                 HStack(spacing: 2.5) {
                     ForEach(start..<(start + across), id: \.self) { i in
                         let mode = i < data.days.count ? data.days[i] : nil
                         RoughCircle(seed: i)
-                            .fill(mode.map { colours[$0] ?? Color(hex: "#6F6A62") } ?? Color(hex: "#DFD9CD"))
+                            .fill(mode.map { colours[$0] ?? Color(hex: "#69645C") } ?? Color(hex: "#DFD9CD"))
                             .aspectRatio(1, contentMode: .fit)
                             .opacity(i < data.days.count ? 1 : 0)
                     }

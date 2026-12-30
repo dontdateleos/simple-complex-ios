@@ -83,7 +83,8 @@ enum DayWrap {
         let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         var day = Day()
         day.on = Clock.totals(on: date, ctx).filter { !rest.contains($0.key) }.values.reduce(0, +)
-        day.done = tasks.filter { !$0.isHabit && $0.done && ($0.doneAt ?? .distantPast) >= start }.count
+        // From the start of the day being wrapped up: after midnight, what you've finished since still belongs to it.
+        day.done = Set(TaskItem.cleared(tasks, since: start).values.joined().map(\.id)).count
         let tomorrow = tomorrowKey(now)
         // Leftovers: open one-off tasks, apart from ones already planned for tomorrow or later.
         day.leftovers = tasks.filter { !$0.done && !$0.repeats && !$0.isHabit && $0.focusDay < tomorrow }

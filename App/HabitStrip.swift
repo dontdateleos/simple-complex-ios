@@ -7,7 +7,9 @@ import SwiftData
 struct HabitStrip: View {
     @Environment(\.modelContext) private var ctx
     @Query(filter: #Predicate<TaskItem> { $0.isHabit }, sort: \TaskItem.createdAt) private var habits: [TaskItem]
-    @State private var open: TaskItem?
+    @Environment(AppModel.self) private var app
+    /// Opens a habit. The main screen holds the sheet, so turning the phone doesn't close it.
+    let open: (TaskItem) -> Void
     @State private var expanded = false
 
     var body: some View {
@@ -77,14 +79,21 @@ struct HabitStrip: View {
             .padding(.bottom, 6)
             .onChange(of: done == today.count) { _, all in if all { expanded = false } }
             #if DEBUG
-            .onAppear { if Shots.screen == "habit" { open = today.first { $0.counted } } }
+            .onAppear { if Shots.screen == "habit" { if let h = today.first(where: { $0.counted }) { open(h) } } }
             #endif
         }
         }
         // Past this one pill fills the row. Opened, a habit has the full size.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        // Out here, so changing the last habit's days doesn't close the sheet you're doing it in.
-        .sheet(item: $open) { TaskDetailSheet(task: $0) }
+    }
+
+    /// A tap on a pill, with a way back.
+    private func log(_ h: TaskItem) {
+        if h.counted && h.done { app.show("\(h.title) is done for today"); return }
+        let before = TaskCopy(h), ctx = ctx
+        withAnimation(.easeOut(duration: 0.25)) { h.logOne(); try? ctx.save() }
+        let p = h.progress()
+        app.show(h.done ? "\(h.title) done" : p.1 > 0 && p.0 > 0 ? "\(h.title): \(p.0) of \(p.1)" : "\(h.title) not done") { before.putBack(ctx) }
     }
 
     private func pill(_ h: TaskItem) -> some View {
@@ -111,8 +120,8 @@ struct HabitStrip: View {
             }
             .clipShape(Capsule())
             .contentShape(Capsule())
-        .onTapGesture { withAnimation(.easeOut(duration: 0.25)) { h.logOne(); try? ctx.save() } }
-        .onLongPressGesture(minimumDuration: 0.4) { open = h }
+        .onTapGesture { log(h) }
+        .onLongPressGesture(minimumDuration: 0.4) { open(h) }
         .sensoryFeedback(.impact(weight: .light), trigger: p.0)
         .sensoryFeedback(.success, trigger: h.done) { _, new in new }
         .accessibilityElement(children: .ignore)
@@ -120,7 +129,7 @@ struct HabitStrip: View {
         .accessibilityValue(h.done ? "done" : (p.1 > 0 ? "\(p.0) of \(p.1)" : "not done"))
         .accessibilityHint(h.counted ? "Adds one" : "Logs it")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { h.logOne(); try? ctx.save() }
-        .accessibilityAction(named: "Open") { open = h }
+        .accessibilityAction { log(h) }
+        .accessibilityAction(named: "Open") { open(h) }
     }
 }

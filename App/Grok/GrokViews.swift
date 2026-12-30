@@ -9,6 +9,8 @@ struct GrokPage: View {
     @AppStorage("grok.calendar", store: Store.defaults) private var shareCalendar = false
     @State private var label = "Grok"
     @State private var newKey: String?
+    /// Whether the key just made can read: the switch above it may have moved since.
+    @State private var newKeyReads = true
     @State private var copied = false
     @State private var making = false
     @State private var revoking: AIKey?
@@ -33,7 +35,7 @@ struct GrokPage: View {
                     step(2, "Paste it into Grok with the briefing we copy for you.")
                     step(3, "Ask Grok to plan your day or week. Its suggestions turn up on your task sheet.")
                 }
-                Section {
+                Section("New key") {
                     TextField("Name", text: $label, prompt: Text("Grok"))
                     Toggle(isOn: $canRead) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -42,7 +44,12 @@ struct GrokPage: View {
                                 .font(.footnote).foregroundStyle(Color.mute)
                         }
                     }
-                    if canRead {
+                    Button(making ? "Making…" : "Make a key and copy") { Task { await make() } }
+                        .disabled(making)
+                }
+                Section {
+                    // For every key that can read, so it stays while there is one, whatever the next key will do.
+                    if canRead || link.keys.contains(where: \.can_read) {
                         Toggle(isOn: $shareCalendar) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Include today's calendar")
@@ -51,10 +58,8 @@ struct GrokPage: View {
                         }
                         .onChange(of: shareCalendar) { _, _ in link.changed() }
                     }
-                    Button(making ? "Making…" : "Make a key and copy") { Task { await make() } }
-                        .disabled(making)
                 } footer: {
-                    Text("It never sees anything else on your phone. The summary it reads sits on our server unencrypted so it can read it; your tasks stay on your phone too.")
+                    Text("Each key keeps what it could do when you made it. To change one, revoke it and make another. It never sees anything else on your phone. The summary it reads sits on our server unencrypted so it can read it; your tasks stay on your phone too.")
                 }
                 if let newKey {
                     Section("Your new key") {
@@ -148,9 +153,11 @@ struct GrokPage: View {
 
     private func make() async {
         making = true; defer { making = false }
+        let reads = canRead
         do {
-            let k = try await link.makeKey(label: label.trimmingCharacters(in: .whitespaces).isEmpty ? "Grok" : label, canRead: canRead)
+            let k = try await link.makeKey(label: label.trimmingCharacters(in: .whitespaces).isEmpty ? "Grok" : label, canRead: reads)
             newKey = k
+            newKeyReads = reads
             everLinked = true; forgotten = false
             copy(k)
             failure = nil
@@ -160,7 +167,7 @@ struct GrokPage: View {
     }
 
     private func copy(_ key: String) {
-        UIPasteboard.general.string = GrokLink.briefing(key: key, canRead: canRead)
+        UIPasteboard.general.string = GrokLink.briefing(key: key, canRead: newKeyReads)
         copied = true
     }
 }
@@ -211,9 +218,9 @@ struct SuggestionCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(s.sender) suggests: \(link.describe(s, ctx))")
             .accessibilityHint("Shows the detail")
-            // Folded, the review's button only opens it, and so does one that deletes: neither should happen unseen.
-            Button(s.type == "week_review" ? "Read" : s.isDestructive ? "See" : s.actionLabel) {
-                if s.type == "week_review" || s.isDestructive { withAnimation(.snappy) { expanded = true } } else { decide(s, add: true) }
+            // Folded, the review's button only opens it, and so does one that deletes or splits: none should happen unseen.
+            Button(s.type == "week_review" ? "Read" : s.opensFirst ? "See" : s.actionLabel) {
+                if s.type == "week_review" || s.opensFirst { withAnimation(.snappy) { expanded = true } } else { decide(s, add: true) }
             }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14).frame(minHeight: 34)
@@ -275,7 +282,7 @@ struct SuggestionCard: View {
     private func decide(_ s: Suggestion, add: Bool, sure: Bool = false) {
         if add && s.removesMode && !sure { confirm = true; return }
         Task {
-            if let msg = await link.decide(s, add: add, ctx) { app.show(msg, undo: link.undo) }
+            if let msg = await link.decide(s, add: add, ctx) { app.show(msg, undo: link.undo.map { undo in { undo(); app.refresh() } }) }
             app.refresh()
         }
     }
@@ -305,7 +312,7 @@ struct WeekReviewCard: View {
                             ForEach(days.indices, id: \.self) { i in
                                 RoundedRectangle(cornerRadius: 2)
                                     .fill(Color(hex: m.colorHex))
-                                    .frame(height: max(3, 22 * days[i] / (top / 3)))
+                                    .frame(height: min(22, max(3, 22 * days[i] / (top / 3))))
                                     .frame(maxWidth: .infinity, maxHeight: 22, alignment: .bottom)
                                     .opacity(days[i] > 0 ? 1 : 0.25)
                             }
