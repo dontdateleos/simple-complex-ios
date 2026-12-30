@@ -8,7 +8,7 @@ struct HabitStrip: View {
     @Environment(\.modelContext) private var ctx
     @Query(filter: #Predicate<TaskItem> { $0.isHabit }, sort: \TaskItem.createdAt) private var habits: [TaskItem]
     @Environment(AppModel.self) private var app
-    /// Opens a habit. The main screen holds the sheet, so turning the phone doesn't close it.
+    /// Opens a habit. The main screen holds the sheet, as it does a task's.
     let open: (TaskItem) -> Void
     @State private var expanded = false
 

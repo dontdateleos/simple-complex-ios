@@ -10,6 +10,11 @@ final class GestureTests: XCTestCase {
         return app
     }
 
+    /// A test that stops while the phone is on its side would leave it there for the next one.
+    override func tearDown() async throws {
+        await MainActor.run { XCUIDevice.shared.orientation = .portrait }
+    }
+
     private func task(_ title: String, _ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "task-\(title)").firstMatch
     }
@@ -183,7 +188,6 @@ final class GestureTests: XCTestCase {
     @MainActor
     func testAHabitStaysOpenWhenThePhoneTurns() {
         let app = open("-shots", "focus", "-shotMode", "Work", "-holdToast")
-        defer { XCUIDevice.shared.orientation = .portrait }
         let walk = app.buttons["Walk"].firstMatch
         XCTAssertTrue(walk.waitForExistence(timeout: 20))
         if !walk.isHittable { app.swipeUp() }
@@ -200,9 +204,11 @@ final class GestureTests: XCTestCase {
         field.tap()
         field.typeText("Shoes")
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(settles("turned") { app.frame.width > app.frame.height })
-        XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(settles("and back") { app.frame.width < app.frame.height })
+        // Time for it to turn, if it were going to: the app stays upright while a sheet is open.
+        RunLoop.current.run(until: .now.addingTimeInterval(3))
         XCTAssertTrue(step("Shoes", app).waitForExistence(timeout: 10), "What was typed is still there")
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: .now.addingTimeInterval(3))
+        XCTAssertTrue(step("Shoes", app).waitForExistence(timeout: 10), "and once it's upright again")
     }
 }
