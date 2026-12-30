@@ -4,6 +4,7 @@
 //   node tools/asc-listing.mjs apply    name, subtitle, description, keywords, links, category,
 //                                       age rating, price, availability, screenshots, the newest
 //                                       build and the notes for the reviewer
+//   node tools/asc-listing.mjs build    only puts the newest build on the draft
 //   node tools/asc-listing.mjs submit   sends the version to App Review (only when the owner says so)
 //   node tools/asc-listing.mjs release  puts an approved version on the App Store (the same)
 // The version is MARKETING_VERSION in project.yml. Taken from Print Run's tool of the same name.
@@ -121,17 +122,7 @@ async function apply() {
       attributes:{ description:L.description, keywords:L.keywords, promotionalText:L.promo, supportUrl:L.support, marketingUrl:L.marketing,
         ...(WANT !== "1.0" ? { whatsNew:L.whatsNew } : {}) } } }).then(() => `${L.description.length} characters${WANT !== "1.0" ? `, what's new ${L.whatsNew.length}` : ""}`));
     await step(`Screenshots (${l.attributes.locale})`, async () => { const done = []; for (const type in SHOTS) done.push(await screenshots(l.id, type, SHOTS[type])); return done.join(", "); }); }
-  await step(`Newest ${WANT} build attached`, async () => {
-    /* the newest build of this version; if Apple is still processing it, wait for it (up to half an hour) */
-    let b;
-    for (let i = 0; i < 60; i++) {
-      b = ((await api("GET", `/v1/builds?filter[app]=${app.id}&filter[preReleaseVersion.version]=${WANT}&sort=-uploadedDate&limit=1`)).data || [])[0];
-      if (!b) throw new Error(`no ${WANT} build uploaded yet`);
-      if (b.attributes.processingState === "VALID") break;
-      if (/FAILED|INVALID/.test(b.attributes.processingState)) throw new Error(`build ${b.attributes.version} is ${b.attributes.processingState}`);
-      if (i === 59) throw new Error(`build ${b.attributes.version} still ${b.attributes.processingState} after 30 minutes`);
-      console.log(`  build ${b.attributes.version} is ${b.attributes.processingState}, waiting…`); await new Promise(r => setTimeout(r, 30000)); }
-    await api("PATCH", `/v1/appStoreVersions/${version.id}/relationships/build`, { data:{ type:"builds", id:b.id } }); return `build ${b.attributes.version}`; });
+  await attach(app, version);
   await step("Free, in every country", () => price(app.id));
   await step("Available in every country", () => availability(app.id));
   await step("Review details", async () => {
@@ -143,6 +134,28 @@ async function apply() {
     return "no sign-in needed"; });
   console.log(failed ? `\n${failed} step(s) need a look (above).` : "\nAll done.");
   console.log("Still to do in the website: App Privacy (answers in store/listing.md), and your name and phone number under App Review Information."); }
+
+/* the newest build of this version, on its draft */
+async function attach(app, version) {
+  await step(`Newest ${WANT} build attached`, async () => {
+    /* the newest build of this version; if Apple is still processing it, wait for it (up to half an hour) */
+    let b;
+    for (let i = 0; i < 60; i++) {
+      b = ((await api("GET", `/v1/builds?filter[app]=${app.id}&filter[preReleaseVersion.version]=${WANT}&sort=-uploadedDate&limit=1`)).data || [])[0];
+      if (!b) throw new Error(`no ${WANT} build uploaded yet`);
+      if (b.attributes.processingState === "VALID") break;
+      if (/FAILED|INVALID/.test(b.attributes.processingState)) throw new Error(`build ${b.attributes.version} is ${b.attributes.processingState}`);
+      if (i === 59) throw new Error(`build ${b.attributes.version} still ${b.attributes.processingState} after 30 minutes`);
+      console.log(`  build ${b.attributes.version} is ${b.attributes.processingState}, waiting…`); await new Promise(r => setTimeout(r, 30000)); }
+    await api("PATCH", `/v1/appStoreVersions/${version.id}/relationships/build`, { data:{ type:"builds", id:b.id } }); return `build ${b.attributes.version}`; }); }
+
+/* only the build: the words and pictures stay as they are */
+async function build() {
+  const { app, version } = await find();
+  if (!version) throw new Error(`there's no version ${WANT} in App Store Connect yet: run apply first`);
+  if ((version.attributes.appStoreState || version.attributes.appVersionState) !== "PREPARE_FOR_SUBMISSION") throw new Error(`Version ${WANT} isn't a draft, so its build stays`);
+  await attach(app, version);
+  await status(); }
 
 /* one size's set: whatever's there is replaced, in order */
 async function screenshots(locId, type, files) {
@@ -231,4 +244,4 @@ async function release() {
     return `now ${now.attributes.appStoreState || now.attributes.appVersionState}`; }); }
 
 const mode = process.argv[2] || "status";
-({ status, apply, submit, release })[mode]?.().catch(e => { console.error(e.message); process.exit(1); }).then(() => { if (failed) process.exitCode = 1; });
+({ status, build, apply, submit, release })[mode]?.().catch(e => { console.error(e.message); process.exit(1); }).then(() => { if (failed) process.exitCode = 1; });

@@ -1,16 +1,16 @@
 # Fills in the App Store listing from store/listing.md and store/screenshots. Run by hand.
-# status only reads. apply fills in the draft, which nobody outside App Store Connect sees.
+# status only reads. build puts the newest build on the draft and nothing else. apply fills in the draft, which nobody outside App Store Connect sees.
 # submit sends it to App Review and release puts it on the store: only on the owner's word.
 name: App Store listing
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "status, apply, submit or release"
+        description: "status, build, apply, submit or release"
         required: true
         default: status
         type: choice
-        options: [status, apply, submit, release]
+        options: [status, build, apply, submit, release]
 concurrency: appstore
 permissions:
   contents: read
