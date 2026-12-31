@@ -41,6 +41,17 @@ final class ListTests: ClockCase {
         XCTAssertEqual(TaskOrder.sorted(list).map(\.title), ["c", "b", "a"])
     }
 
+    func testTheScreensReadOnlyWhatTheyNeed() throws {
+        let list = [add("open", 0), add("today", 1), add("old", 2)]
+        list[1].setDone(true)
+        list[2].setDone(true, on: at("2025-06-10 09:00"))
+        try ctx.save()
+        let from = Calendar.current.startOfDay(for: .now)
+        func titles(_ p: Predicate<TaskItem>) throws -> [String] { try ctx.fetch(FetchDescriptor<TaskItem>(predicate: p)).map(\.title).sorted() }
+        XCTAssertEqual(try titles(TaskItem.openOrFinished(since: from)), ["open", "today"])
+        XCTAssertEqual(try titles(TaskItem.finished(since: from)), ["today"])
+    }
+
     // MARK: Tomorrow's three
 
     func testLockingInThree() throws {

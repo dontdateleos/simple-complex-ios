@@ -53,7 +53,7 @@ struct FocusView: View {
 
     init() {
         let today = Calendar.current.startOfDay(for: .now)
-        _tasks = Query(filter: #Predicate<TaskItem> { !$0.done || ($0.doneAt != nil && $0.doneAt! >= today) }, sort: \TaskItem.createdAt)
+        _tasks = Query(filter: TaskItem.openOrFinished(since: today), sort: \TaskItem.createdAt)
     }
 
     private var current: Mode? { modes.first { $0.id == app.shownID } ?? modes.first }

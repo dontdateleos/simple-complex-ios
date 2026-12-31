@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 extension TaskItem {
     /// Where it sits in its list: when it was added, until you drag it somewhere.
@@ -17,6 +18,17 @@ extension TaskItem {
         let days = Self.daysBetween(now, d)
         if days == 1 { return "Tomorrow" }
         return days <= 7 ? d.formatted(.dateTime.weekday(.wide)) : d.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    /// Done at or after a moment. (SwiftData can't unwrap a date with `!`: it compiles, then finds nothing.)
+    static func finished(since from: Date) -> Predicate<TaskItem> {
+        let never = Date.distantPast
+        return #Predicate { $0.done && ($0.doneAt ?? never) >= from }
+    }
+
+    static func openOrFinished(since from: Date) -> Predicate<TaskItem> {
+        let never = Date.distantPast
+        return #Predicate { !$0.done || ($0.doneAt ?? never) >= from }
     }
 
     /// "from Friday": it was planned for a day in the last week that has gone by. After that it's an ordinary open task again.

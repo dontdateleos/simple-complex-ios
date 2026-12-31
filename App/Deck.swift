@@ -42,7 +42,7 @@ struct Deck: View {
         let id = mode ?? UUID()
         _sessions = Query(filter: #Predicate<Session> { $0.modeID == id && $0.start > from && $0.projectID == nil },
                           sort: \Session.start, order: .reverse)
-        _done = Query(filter: #Predicate<TaskItem> { $0.done && $0.doneAt != nil && $0.doneAt! >= from })
+        _done = Query(filter: TaskItem.finished(since: from))
     }
 
     enum Card: Identifiable {
