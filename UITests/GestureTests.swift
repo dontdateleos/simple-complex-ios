@@ -134,11 +134,19 @@ final class GestureTests: XCTestCase {
 
     @MainActor
     func testHoldOpensTheMenu() {
-        let app = open("-shots", "focus", "-shotMode", "Work")
+        let app = open("-shots", "focus", "-shotMode", "Work", "-holdToast")
         let t = task("Read the new brief", app)
         XCTAssertTrue(t.waitForExistence(timeout: 20))
         t.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Start the clock on this"].waitForExistence(timeout: 4))
+        let start = app.buttons["Start the clock on this"]
+        XCTAssertTrue(start.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Tomorrow"].exists)
+        // Choosing one closes the menu. Left open, it holds up the test after this.
+        start.tap()
+        let undo = app.buttons["Undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "a start can be taken back")
+        undo.tap()
+        XCTAssertTrue(gone(undo))
     }
 
     @MainActor
