@@ -128,6 +128,7 @@ jobs:
           shot v-glance   -shots glance -shotMode Build -shotRunning 42
           shot v-grok     -shots grok -shotMode Build
           shot v-review   -shots focus -shotMode Build -shotReview 1
+          shot v-day      -shots day -shotMode Build
           shot v-later    -shots focus -shotMode Admin -shotLater 1
           shot v-week     -shots week -shotMode Build
           shot v-history  -shots history -shotMode Build
@@ -175,6 +176,7 @@ jobs:
           shot d1-build   -shots focus -shotMode Build
           shot d2-work    -shots focus -shotMode Work -shotRunning 23
           shot d3-time    -shots time -shotMode Build
+          shot v-d-build  -shots focus -shotMode Build
           shot v-d-time   -shots time -shotMode Build
           shot v-d-lock   -shots wrap -shotMode Work -shotEvening 1 -shotPicks 1
           shot d17-split  -shots time -shotMode Build -shotSplit 1

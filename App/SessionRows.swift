@@ -156,9 +156,9 @@ struct DaySheet: View {
                 .padding(.bottom, 48)
             }
             .background(Color.paper)
-            // Short at the largest text, where the long one is cut off.
+            // The month is always short: "Wednesday, December 30" is cut off even at the usual text size.
             .navigationTitle(day.formatted(type.isAccessibilitySize ? .dateTime.weekday(.abbreviated).day().month(.abbreviated)
-                                                                    : .dateTime.weekday(.wide).day().month(.wide)))
+                                                                    : .dateTime.weekday(.wide).day().month(.abbreviated)))
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .tint(Color.ink)
         }

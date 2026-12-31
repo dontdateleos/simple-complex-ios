@@ -217,7 +217,7 @@ struct SuggestionCard: View {
             Button { withAnimation(.snappy) { expanded = true } } label: {
                 HStack(spacing: 8) {
                     if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex {
-                        RoughCircle().fill(Color(hex: c)).frame(width: 12, height: 12)
+                        RoughCircle().fill(Palette.dot(c)).frame(width: 12, height: 12)
                     }
                     Text(link.describe(s, ctx)).foregroundStyle(Color.ink)
                         .font(.subheadline)
@@ -248,7 +248,7 @@ struct SuggestionCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.snappy) { expanded = false } } label: {
                 HStack(spacing: 8) {
-                    if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { RoughCircle().fill(Color(hex: c)).frame(width: 14, height: 14) }
+                    if let c = s.color ?? Store.mode(byName: s.payload.mode, ctx)?.colorHex { RoughCircle().fill(Palette.dot(c)).frame(width: 14, height: 14) }
                     Text(link.describe(s, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.up").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
