@@ -71,9 +71,9 @@ enum DayWrap {
         return (Calendar.current.date(byAdding: .day, value: 1, to: d) ?? d).formatted(.dateTime.weekday(.wide))
     }
 
-    /// The day you last wrapped up, so its card doesn't keep asking.
+    /// The day you last wrapped up, so its card doesn't keep asking. A look earlier in the day isn't wrapping up.
     static let wrappedKey = "wrap.day"
-    static func markWrapped() { d.set(TaskItem.dayKey(day()), forKey: wrappedKey) }
+    static func markWrapped() { if isEvening() { d.set(TaskItem.dayKey(day()), forKey: wrappedKey) } }
 
     // MARK: Numbers for the day
 
