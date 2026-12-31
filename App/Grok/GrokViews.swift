@@ -40,12 +40,24 @@ struct GrokPage: View {
                     Toggle(isOn: $canRead) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("It can read my app")
-                            Text(canRead ? "Modes, projects, tasks and time" : "It can only send suggestions")
+                            Text(canRead ? "Everything listed below" : "It can only send suggestions")
                                 .font(.footnote).foregroundStyle(Color.mute)
                         }
                     }
                     Button(making ? "Making…" : "Make a key and copy") { Task { await make() } }
                         .disabled(making)
+                }
+                if canRead || link.keys.contains(where: \.can_read) {
+                    Section("What a key can read") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Your modes and projects: names, colours, goals, daily targets and auto-switch times.")
+                            Text("Your tasks and habits: open ones with their steps, notes and days, how habits are going, and what you finished in the last week.")
+                            Text("Your time: minutes in each mode for two weeks, whether the clock is running, your block length, when your day ends and your time zone.")
+                            Text("A copy of this sits on our server while a key that can read exists. Whoever has the key can read it. Give it to Grok, and xAI, who make Grok, get what it reads.")
+                                .foregroundStyle(Color.mute)
+                        }
+                        .font(.subheadline)
+                    }
                 }
                 Section {
                     // For every key that can read, so it stays while there is one, whatever the next key will do.
@@ -59,7 +71,7 @@ struct GrokPage: View {
                         .onChange(of: shareCalendar) { _, _ in link.changed() }
                     }
                 } footer: {
-                    Text("Each key keeps what it could do when you made it. To change one, revoke it and make another. It never sees anything else on your phone. The summary it reads sits on our server unencrypted so it can read it; your tasks stay on your phone too.")
+                    Text("Each key keeps what it could do when you made it. To change one, revoke it and make another. It never sees anything else on your phone. The copy on our server isn't encrypted, so the key can read it; your tasks stay on your phone too.")
                 }
                 if let newKey {
                     Section("Your new key") {
@@ -281,10 +293,9 @@ struct SuggestionCard: View {
 
     private func decide(_ s: Suggestion, add: Bool, sure: Bool = false) {
         if add && s.removesMode && !sure { confirm = true; return }
-        Task {
-            if let msg = await link.decide(s, add: add, ctx) { app.show(msg, undo: link.undo.map { undo in { undo(); app.refresh() } }) }
-            app.refresh()
-        }
+        let r = withAnimation(.snappy) { link.decide(s, add: add, ctx) }
+        if let msg = r.message { app.show(msg, undo: r.undo.map { undo in { undo(); app.refresh() } }) }
+        app.refresh()
     }
 }
 
@@ -311,7 +322,7 @@ struct WeekReviewCard: View {
                         HStack(alignment: .bottom, spacing: 3) {
                             ForEach(days.indices, id: \.self) { i in
                                 RoundedRectangle(cornerRadius: 2)
-                                    .fill(Color(hex: m.colorHex))
+                                    .fill(Palette.dot(m.colorHex))
                                     .frame(height: min(22, max(3, 22 * days[i] / (top / 3))))
                                     .frame(maxWidth: .infinity, maxHeight: 22, alignment: .bottom)
                                     .opacity(days[i] > 0 ? 1 : 0.25)
@@ -330,7 +341,15 @@ struct WeekReviewCard: View {
             if let inner = s.inner {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Try this week").font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
-                    Text(p.change_text ?? link.describe(inner, ctx)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
+                    let does = link.describe(inner, ctx)
+                    Text(p.change_text ?? does).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
+                    // Those are Grok's words. This is what the button does.
+                    if p.change_text != nil { Text(does).font(.subheadline).foregroundStyle(Color.ink) }
+                    let lines = link.lines(inner, ctx)
+                    ForEach(Array(lines.prefix(8).enumerated()), id: \.offset) { _, l in
+                        Text("· " + l).font(.subheadline).foregroundStyle(Color.ink)
+                    }
+                    if lines.count > 8 { Text("and \(lines.count - 8) more").font(.subheadline).foregroundStyle(Color.mute) }
                     if let note = s.note, !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.mute) }
                 }
                 .padding(12)
@@ -343,8 +362,8 @@ struct WeekReviewCard: View {
                 Button(s.actionLabel) { decide(true) }
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 18).frame(minHeight: 44)
-                    .background(Color.ink, in: Capsule())
-                    .foregroundStyle(Color.paper)
+                    .background(s.inner?.isDestructive == true ? Color(hex: "#B3261E") : Color.ink, in: Capsule())
+                    .foregroundStyle(s.inner?.isDestructive == true ? .white : Color.paper)
                 if s.inner != nil {
                     Button("Not this week") { decide(false) }
                         .font(.subheadline)

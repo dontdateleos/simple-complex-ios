@@ -59,6 +59,38 @@ final class GestureTests: XCTestCase {
     }
 
     @MainActor
+    func testLockingInTomorrowsThree() {
+        let app = open("-shots", "wrap", "-shotMode", "Build", "-shotEvening", "1")
+        let found = { (id: String) in app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        let first = found("left-Write the pricing page")
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        first.tap()
+        XCTAssertTrue(found("pick-1").waitForExistence(timeout: 10), "a tap makes it the first")
+        let field = app.textFields["Tap one below, or type it"]
+        field.tap()
+        field.typeText("Ring the bank\n")
+        XCTAssertTrue(found("pick-2").waitForExistence(timeout: 10), "a typed one is the second")
+        field.typeText("Pack the van\n")
+        XCTAssertTrue(found("pick-3").waitForExistence(timeout: 10))
+        XCTAssertTrue(gone(field), "three is the most")
+        app.buttons["Take Ring the bank out"].firstMatch.tap()
+        XCTAssertTrue(gone(found("pick-3")))
+    }
+
+    @MainActor
+    func testTheThreeComeUpOneAtATime() {
+        let app = open("-shots", "focus", "-shotMode", "Build", "-shotThree", "1")
+        let start = app.buttons["Start the clock on Send the invoice"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        XCTAssertTrue(settles("ready") { start.isEnabled })
+        start.tap()
+        let done = app.descendants(matching: .any).matching(identifier: "three").firstMatch.buttons["Mark Send the invoice done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "it becomes Done once the clock is there")
+        done.tap()
+        XCTAssertTrue(app.buttons["Start the clock on Finish the quarterly review"].waitForExistence(timeout: 10), "then the next, in its own mode")
+    }
+
+    @MainActor
     func testTickAndUndo() {
         let app = open("-shots", "focus", "-shotMode", "Work", "-holdToast")
         XCTAssertTrue(task("Read the new brief", app).waitForExistence(timeout: 20))

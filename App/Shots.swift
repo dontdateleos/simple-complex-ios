@@ -192,6 +192,20 @@ enum Shots {
             ctx.insert(Mode(name: name, colorHex: Palette.swatches[4 + i], order: 4 + i))
         }
         if let hex = arg("-shotColour") { build.colorHex = "#" + hex }
+        // `-shotThree 1`: three locked in for today, the first one done. `-shotPicks <n>`: that many picked for tomorrow.
+        Store.defaults.removeObject(forKey: DayWrap.wrappedKey)
+        func lockIn(_ titles: [String], _ day: String) {
+            let all = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
+            for (i, title) in titles.enumerated() {
+                guard let t = all.first(where: { $0.title == title }) else { continue }
+                t.focusDay = day
+                t.setLock(i + 1, on: day)
+            }
+        }
+        if arg("-shotThree") == "1" { lockIn(["Fix the sign-up form", "Send the invoice", "Finish the quarterly review"], TaskItem.dayKey(DayWrap.day())) }
+        if let n = arg("-shotPicks").flatMap(Int.init) {
+            lockIn(Array(["Write the pricing page", "Finish the quarterly review", "Book the dentist"].prefix(n)), DayWrap.tomorrowKey())
+        }
         // `-shotLater 1`: something that comes back on another day.
         if arg("-shotLater") == "1" {
             let t = TaskItem(modeID: admin.id, projectID: nil, title: "Send the weekly update")

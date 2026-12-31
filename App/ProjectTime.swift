@@ -78,6 +78,7 @@ struct ProjectAsk {
 
     /// The latest stretch to ask about: five minutes or more, with every project task ticked in it from the same project.
     static func find(in sessions: [Session], done: [TaskItem], projects: [Project], skipping left: Set<String>) -> ProjectAsk? {
+        guard !projects.isEmpty, !done.isEmpty else { return nil }
         for s in sessions where !left.contains(s.id.uuidString) && s.end.timeIntervalSince(s.start) >= 300 {
             let ticked = done.filter { t in
                 guard t.projectID != nil, t.modeID == s.modeID, let at = t.doneAt else { return false }

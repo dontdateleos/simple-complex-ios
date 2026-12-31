@@ -61,6 +61,14 @@ enum Clock {
 
     static func touch() { lastActive = .now }
 
+    /// You did something in the app (ticked, added, logged) while the clock ran, so you're still there: the question
+    /// counts from now. Not once it has gone unanswered: what ran since then still needs asking about.
+    static func used(_ ctx: ModelContext, now: Date = .now) {
+        guard isRunning, !ignored(ctx, now: now), now.timeIntervalSince(lastActive ?? .distantPast) > 60 else { return }
+        touch()
+        changed(ctx)
+    }
+
     /// When the clock last started or stopped, by when it was asked to. A late message from the watch that's older is ignored.
     static var changedAt: Date? {
         get { let t = d.double(forKey: "clock.changedAt"); return t > 0 ? Date(timeIntervalSince1970: t) : nil }
@@ -84,6 +92,14 @@ enum Clock {
         if stopping, was, !isRunning, let since, let ask = overrun(since: since, until: now, ctx) { unsure.append(ask) }
         if !stopping { autoStopIfIgnored(ctx, now: now) }
         return was && !isRunning
+    }
+
+    /// Opening the app soon after an event ended and stopped the clock: you may have kept going, so ask.
+    /// Longer ago than the clock would run without a tap, and you'd left.
+    static func askAfterEvent(since: Date?, _ ctx: ModelContext, now: Date = .now) {
+        guard let since, !isRunning, let ask = overrun(since: since, until: now, ctx),
+              ask.to.timeIntervalSince(ask.from) <= TimeInterval(blockMinutes * 60 * 3) else { return }
+        unsure.append(ask)
     }
 
     /// An event ended and stopped the clock, and you're only pausing it now: the time in between, to ask about.
@@ -166,6 +182,34 @@ enum Clock {
     }
 
     private static func gone(_ id: UUID, _ ctx: ModelContext) -> Bool { Store.everyMode(ctx).contains { $0.id == id && $0.isGone } }
+
+    /// Change the clock, and get back what undoes it: the stretch it ended carries on as if nothing happened.
+    static func undoable(_ ctx: ModelContext, _ change: () -> Void) -> () -> Void {
+        // What was saved in the last few seconds.
+        func latest() -> [Session] {
+            let from = Date.now.addingTimeInterval(-10)
+            return (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.end > from }))) ?? []
+        }
+        let mode = activeModeID, since = runningSince, was = marks, before = Set(latest().map(\.id))
+        let projects = Store.modes(ctx).map { m in ("project.\(m.id.uuidString)", d.string(forKey: "project.\(m.id.uuidString)")) }
+        change()
+        let newMode = activeModeID, newSince = runningSince
+        let made = Set(latest().map(\.id)).subtracting(before)
+        return {
+            // Moved again since: what's there now stays.
+            guard activeModeID == newMode, runningSince == newSince else { return }
+            for id in made {
+                if let s = try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.id == id })).first { ctx.delete(s) }
+            }
+            try? ctx.save()
+            for (key, value) in projects { d.set(value, forKey: key) }
+            activeModeID = mode
+            runningSince = since
+            marks = was
+            changedAt = .now
+            changed(ctx)
+        }
+    }
 
     static func pause(_ ctx: ModelContext, at: Date) {
         endSession(ctx, at: at)
@@ -413,6 +457,9 @@ enum Clock {
         return d.stringArray(forKey: "fired") ?? []
     }
 
+    /// The time the last switch was due, for "Count from 9:00".
+    private(set) static var autoDue: Date?
+
     /// Runs the latest auto-switch time that has passed today and hasn't run yet.
     /// Called when the app opens and every half minute while it's open, so it also catches up.
     @discardableResult
@@ -440,7 +487,21 @@ enum Clock {
         let already = isRunning && activeModeID == mode.id
         start(mode.id, ctx)
         if !already { markStartedByApp() }
+        autoDue = already ? nil : due
         return mode
+    }
+
+    /// An auto-switch that caught up late: count from the time it was due. What ran in the old mode since then goes with it.
+    static func countFrom(_ due: Date, _ ctx: ModelContext) {
+        guard let since = runningSince, due < since else { return }
+        let app = startedByApp
+        let over = (try? ctx.fetch(FetchDescriptor<Session>(predicate: #Predicate { $0.end > due }))) ?? []
+        for s in over { if s.start < due { s.end = due } else { ctx.delete(s) } }
+        try? ctx.save()
+        runningSince = due
+        if app { markStartedByApp() }
+        touch()
+        changed(ctx)
     }
 
     /// After editing times, mark the ones already past as done so they don't fire straight away.
@@ -495,11 +556,14 @@ enum LiveActivity {
         let before = last
         last = Task {
             await before?.value
-            let current = Activity<ClockAttributes>.activities
+            // One iOS has ended (it does after eight hours) can't be changed any more, so it makes way for a new one.
+            let all = Activity<ClockAttributes>.activities
+            let current = all.filter { $0.activityState != .ended && $0.activityState != .dismissed }
             guard let since, let name, let hex else {
-                for a in current { await a.end(nil, dismissalPolicy: .immediate) }
+                for a in all { await a.end(nil, dismissalPolicy: .immediate) }
                 return
             }
+            for a in all where a.activityState == .ended { await a.end(nil, dismissalPolicy: .immediate) }
             let state = ClockAttributes.ContentState(start: since, blockMinutes: block,
                                                      nextID: nextID, nextName: nextName, nextHex: nextHex, stopAt: stopAt,
                                                      blockNumber: number, modeName: name, colorHex: hex)
@@ -508,6 +572,8 @@ enum LiveActivity {
                 for other in current.dropFirst() { await other.end(nil, dismissalPolicy: .immediate) }
                 return
             }
+            // You swiped this stretch's card away, so it stays away.
+            if all.contains(where: { $0.activityState == .dismissed && abs($0.content.state.start.timeIntervalSince(since)) < 1 }) { return }
             _ = try? Activity.request(attributes: ClockAttributes(modeName: name, colorHex: hex),
                                       content: ActivityContent(state: state, staleDate: askAt))
         }

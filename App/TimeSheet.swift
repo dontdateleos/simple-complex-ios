@@ -138,13 +138,13 @@ struct TimeSheet: View {
                     let split = parts(m, spans)
                     VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
-                        RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 14, height: 14)
+                        RoughCircle().fill(Palette.dot(m.colorHex)).frame(width: 14, height: 14)
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 4) {
                                 Text(m.name)
                                 if target > 0 { Text("· target \(fmt(target))").font(.subheadline).foregroundStyle(Color.mute) }
                             }
-                            Bar(value: target > 0 ? t / target : t / maxT, color: Color(hex: m.colorHex),
+                            Bar(value: target > 0 ? t / target : t / maxT, color: Palette.dot(m.colorHex),
                                 parts: split.map { ($0.color, $0.time) })
                         }
                         Text(t > 0 ? fmt(t) : "–").font(.headline).monospacedDigit()
@@ -224,7 +224,7 @@ private struct ModeLook {
     let modes: [Mode]
     let projects: [Project]
 
-    func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
+    func color(_ id: UUID) -> Color { Palette.dot(modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
     func name(_ id: UUID) -> String { modes.first { $0.id == id }?.name ?? "Deleted mode" }
     func isRest(_ id: UUID) -> Bool { Store.restIDs(modes).contains(id) }
 

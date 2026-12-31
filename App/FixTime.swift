@@ -51,6 +51,16 @@ enum FixTime {
         return a == from ? DateInterval(start: b.addingTimeInterval(-3600), end: b) : DateInterval(start: a, duration: 3600)
     }
 
+    /// A picked time put on the day `start` is on, where 12:00 AM means the midnight that ends it, kept between the start and `upTo`.
+    static func end(_ picked: Date, on start: Date, upTo: Date) -> Date {
+        let cal = Calendar.current
+        let c = cal.dateComponents([.hour, .minute], from: picked)
+        let day = cal.startOfDay(for: start), midnight = cal.date(byAdding: .day, value: 1, to: day)!
+        let h = c.hour ?? 0, m = c.minute ?? 0
+        let at = h == 0 && m == 0 ? midnight : cal.date(bySettingHour: h, minute: m, second: 0, of: day) ?? midnight
+        return max(min(at, upTo), start.addingTimeInterval(60))
+    }
+
     static func snap(_ d: Date) -> Date {
         let t = d.timeIntervalSinceReferenceDate
         return Date(timeIntervalSinceReferenceDate: (t / 300).rounded() * 300)
@@ -60,13 +70,14 @@ enum FixTime {
 /// What the sheet is editing.
 enum TimeEditTarget: Identifiable {
     case gap(FixTime.Gap)
-    case session(Session, lower: Date, upper: Date)
-    case live(since: Date, lower: Date)
+    /// `before` is the session just before, which gives way when the start moves back into it.
+    case session(Session, lower: Date, upper: Date, before: Session?)
+    case live(since: Date, lower: Date, before: Session?)
 
     var id: String {
         switch self {
         case .gap(let g): "gap-\(g.start.timeIntervalSince1970)"
-        case .session(let s, _, _): "s-\(s.id)"
+        case .session(let s, _, _, _): "s-\(s.id)"
         case .live: "live"
         }
     }
@@ -89,9 +100,18 @@ struct TimeEditSheet: View {
     private var bounds: (Date, Date) {
         switch target {
         case .gap(let g): (g.start, g.end)
-        case .session(_, let lo, let hi): (lo, hi)
-        case .live(_, let lo): (lo, .now)
+        case .session(_, let lo, let hi, _): (lo, hi)
+        case .live(_, let lo, _): (lo, .now)
         }
+    }
+    /// The session before this one, once the start is inside it.
+    private var trimmed: Session? {
+        let b: Session? = switch target {
+        case .session(_, _, _, let b): b
+        case .live(_, _, let b): b
+        case .gap: nil
+        }
+        return b.flatMap { !$0.isDeleted && $0.end > start && $0.start < start ? $0 : nil }
     }
     private var isLive: Bool { if case .live = target { true } else { false } }
     private var isGap: Bool { if case .gap = target { true } else { false } }
@@ -110,17 +130,21 @@ struct TimeEditSheet: View {
                         .font(.system(size: 32, weight: .bold)).monospacedDigit()
                     Text(fmt(length) + (isLive ? " so far" : "") + " · drag the ends to fit")
                         .font(.subheadline).foregroundStyle(Color.mute)
+                    if let b = trimmed {
+                        Text("\(modes.first { $0.id == b.modeID }?.name ?? "The one before") will end at \(start.formatted(date: .omitted, time: .shortened)).")
+                            .font(.subheadline).foregroundStyle(Color.ink)
+                    }
                 }
 
                 RangeHandles(lower: bounds.0, upper: bounds.1, start: $start, end: $end, fixedEnd: isLive,
-                             tint: Color(hex: modes.first { $0.id == mode }?.colorHex ?? "#9A958D"))
+                             tint: Palette.dot(modes.first { $0.id == mode }?.colorHex ?? "#9A958D"))
                     .padding(.vertical, 6)
 
                 // To the minute, for when a drag isn't fine enough.
                 Beside(spacing: 14) {
                     DatePicker("Start", selection: $start, in: bounds.0...max(bounds.0, end.addingTimeInterval(-60)), displayedComponents: .hourAndMinute)
                     if !isLive {
-                        DatePicker("End", selection: $end, in: start.addingTimeInterval(60)...max(start.addingTimeInterval(60), bounds.1), displayedComponents: .hourAndMinute)
+                        DatePicker("End", selection: endTime, displayedComponents: .hourAndMinute)
                     }
                 }
                 .font(.subheadline).foregroundStyle(Color.mute)
@@ -130,7 +154,7 @@ struct TimeEditSheet: View {
                         ForEach(modes.filter { !$0.isGone || $0.id == mode }) { m in
                             Button { if mode != m.id { mode = m.id; project = nil } } label: {
                                 HStack(spacing: 6) {
-                                    RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 10, height: 10)
+                                    RoughCircle().fill(Palette.dot(m.colorHex)).frame(width: 10, height: 10)
                                         .overlay(RoughCircle().stroke(Color.line))
                                     Text(m.name)
                                 }
@@ -174,7 +198,7 @@ struct TimeEditSheet: View {
                 .disabled(mode == nil || length < 60)
                 .opacity(mode == nil || length < 60 ? 0.4 : 1)
 
-                if case .session(let s, _, _) = target {
+                if case .session(let s, _, _, _) = target {
                     Button("Delete session", role: .destructive) {
                         SessionCopy.delete(s, ctx, app); onDone(); dismiss()
                     }
@@ -191,27 +215,35 @@ struct TimeEditSheet: View {
         .onAppear(perform: load)
     }
 
+    /// The end as a time on the session's own day. Midnight is the end of that day: without this the wheel would be
+    /// turning the next day's hours, all out of reach.
+    private var endTime: Binding<Date> {
+        Binding { end } set: { end = FixTime.end($0, on: start, upTo: bounds.1) }
+    }
+
     private func load() {
         switch target {
         case .gap(let g):
             start = g.pick?.start ?? g.start; end = g.pick?.end ?? g.end
             mode = Clock.suggestedNext(after: UUID(), at: g.start, ctx)?.id ?? modes.first { !$0.isGone }?.id
-        case .session(let s, _, _):
+        case .session(let s, _, _, _):
             start = s.start; end = s.end; mode = s.modeID
             project = projects.contains { $0.id == s.projectID } ? s.projectID : nil
-        case .live(let since, _):
+        case .live(let since, _, _):
             start = since; end = .now; mode = Clock.activeModeID
         }
     }
 
     private func save() {
         guard let mode else { return }
+        let before = trimmed
         switch target {
         case .gap:
             ctx.insert(Session(modeID: mode, start: start, end: end, projectID: project))
-        case .session(let s, _, _):
+        case .session(let s, _, _, _):
+            before?.end = start
             s.start = start; s.end = end; s.modeID = mode; s.projectID = project
-        case .live(let since, _):
+        case .live(let since, _, _):
             // Paused or switched from somewhere else while this was open: that start is no longer there to move.
             guard let running = Clock.runningSince, abs(running.timeIntervalSince(since)) < 1, Clock.activeModeID == mode else {
                 app.refresh()
@@ -219,6 +251,7 @@ struct TimeEditSheet: View {
                 dismiss()
                 return
             }
+            before?.end = start
             Clock.runningSince = start
             Clock.touch()
         }

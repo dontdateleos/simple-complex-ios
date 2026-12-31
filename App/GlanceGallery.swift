@@ -9,6 +9,8 @@ struct GlanceGallery: View {
     @Environment(\.modelContext) private var ctx
     @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
 
+    @Query(filter: #Predicate<TaskItem> { $0.isHabit }, sort: \TaskItem.createdAt) private var habits: [TaskItem]
+
     var body: some View {
         let totals = Clock.totals(on: .now, ctx)
         let snaps = modes.map {
@@ -31,6 +33,12 @@ struct GlanceGallery: View {
                         .background(Color(hex: c.hex)).clipShape(RoundedRectangle(cornerRadius: 28))
                 }
                 widget(ModeEntry(date: .now, current: current, runningSince: Clock.runningSince, today: 7500, modes: snaps), medium: true)
+                habitWidget(small: false, flat: false)
+                habitWidget(small: false, flat: true)
+                HStack(spacing: 18) {
+                    habitWidget(small: true, flat: false)
+                    habitWidget(small: true, flat: true)
+                }
                 HStack(spacing: 18) {
                     ForEach(snaps.filter { $0.id != current?.id }.suffix(2), id: \.id) { m in
                         widget(ModeEntry(date: .now, current: m, runningSince: nil, today: 3900, modes: snaps), medium: false)
@@ -40,6 +48,19 @@ struct GlanceGallery: View {
             .padding(20)
         }
         .background(Color(hex: "#8A8FA8"))
+    }
+
+    /// The Habits widget as it is, and on a tinted Home Screen.
+    private func habitWidget(small: Bool, flat: Bool) -> some View {
+        let entry = HabitsEntry(date: .now, habits: habits.filter { $0.isDue() }.map { h in
+            let p = h.progress()
+            return HabitSnap(id: h.id, title: h.title, done: h.done, n: p.0, of: p.1)
+        })
+        return HabitPills(entry: entry, small: small, flat: flat)
+            .padding(16)
+            .frame(width: small ? 170 : 364, height: 170)
+            .background { flat ? Color(hex: "#2C2A33") : Color.paper }
+            .clipShape(RoundedRectangle(cornerRadius: 26))
     }
 
     private func widget(_ e: ModeEntry, medium: Bool) -> some View {

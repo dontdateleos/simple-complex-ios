@@ -13,21 +13,42 @@ extension TaskItem {
 
     /// "Tomorrow", or the day it's planned for. Nil when that's today, past or not set.
     func plannedLabel(now: Date = .now) -> String? {
-        guard !done, focusDay > Self.dayKey(now) else { return nil }
-        let n = focusDay.split(separator: "-").compactMap { Int($0) }
-        guard n.count == 3, let d = Calendar.current.date(from: DateComponents(year: n[0], month: n[1], day: n[2], hour: 12)) else { return nil }
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now), to: d).day ?? 0
+        guard !done, focusDay > Self.dayKey(now), let d = Self.day(focusDay) else { return nil }
+        let days = Self.daysBetween(now, d)
         if days == 1 { return "Tomorrow" }
         return days <= 7 ? d.formatted(.dateTime.weekday(.wide)) : d.formatted(.dateTime.day().month(.abbreviated))
     }
+
+    /// "from Friday": it was planned for a day in the last week that has gone by. After that it's an ordinary open task again.
+    func missedLabel(now: Date = .now) -> String? {
+        guard !done, !repeats, !focusDay.isEmpty, focusDay < Self.dayKey(now), let d = Self.day(focusDay) else { return nil }
+        let days = Self.daysBetween(d, now)
+        guard days < 7 else { return nil }
+        return days == 1 ? "from yesterday" : "from \(d.formatted(.dateTime.weekday(.wide)))"
+    }
+
+    /// Midnights between two moments. A night the clocks change is still one.
+    private static func daysBetween(_ a: Date, _ b: Date) -> Int {
+        let cal = Calendar.current
+        return cal.dateComponents([.day], from: cal.startOfDay(for: a), to: cal.startOfDay(for: b)).day ?? 0
+    }
 }
 
-/// A mode's list: what's planned for today, then what's open, then what's done.
+/// A mode's list: what's locked in for today, what's planned for today, what was planned for a day just gone,
+/// then what's open, then what's done.
 enum TaskOrder {
-    static func rank(_ t: TaskItem) -> Int { t.done ? 2 : t.isFocus() ? 0 : 1 }
+    static func rank(_ t: TaskItem) -> Int {
+        if t.done { return 4 }
+        if t.isFocus() { return t.lock(on: t.focusDay) != nil ? 0 : 1 }
+        return t.missedLabel() != nil ? 2 : 3
+    }
 
     static func sorted(_ list: [TaskItem]) -> [TaskItem] {
-        list.map { ($0, rank($0), $0.sortKey) }.sorted { ($0.1, $0.2) < ($1.1, $1.2) }.map(\.0)
+        list.map { t -> (TaskItem, Int, Double) in
+            let r = rank(t)
+            return (t, r, r == 0 ? Double(t.lock(on: t.focusDay) ?? 0) : t.sortKey)
+        }
+        .sorted { ($0.1, $0.2) < ($1.1, $1.2) }.map(\.0)
     }
 
     /// Put a task just before or after another. A task stays in its own part of the list:
@@ -40,6 +61,14 @@ enum TaskOrder {
         let i: Int
         if let n = others.firstIndex(where: { $0.id == target.id }) { i = after ? n + 1 : n }
         else { i = rank(target) < r ? 0 : others.count }
+        if r == 0 {
+            // The day's three keep their numbers between them, in the new order.
+            var all = others
+            all.insert(t, at: i)
+            let numbers = all.compactMap { $0.lock(on: $0.focusDay) }.sorted()
+            for (x, n) in zip(all, numbers) { x.setLock(n, on: x.focusDay) }
+            return
+        }
         let lo = i > 0 ? others[i - 1].sortKey : nil, hi = i < others.count ? others[i].sortKey : nil
         switch (lo, hi) {
         case (nil, let hi?): t.sortKey = hi - 1

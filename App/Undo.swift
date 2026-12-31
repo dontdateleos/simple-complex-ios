@@ -49,8 +49,9 @@ struct ToastBar: View {
                 HStack(spacing: 14) {
                     Text(t.text).lineLimit(2)
                     if let undo = t.undo {
-                        Button("Undo") { withAnimation(.snappy) { undo() }; app.toast = nil }
+                        Button(t.button) { withAnimation(.snappy) { undo() }; app.toast = nil }
                             .fontWeight(.bold)
+                            .fixedSize()
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                             .buttonStyle(.plain)

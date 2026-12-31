@@ -221,7 +221,7 @@ struct CalendarSection: View {
                             ForEach(modes) { m in Button(m.name) { update(r) { $0.modeID = m.id } } }
                         } label: {
                             HStack(spacing: 6) {
-                                RoughCircle().fill(Color(hex: modes.first { $0.id == r.modeID }?.colorHex ?? "#999999")).frame(width: 10, height: 10)
+                                RoughCircle().fill(Palette.dot(modes.first { $0.id == r.modeID }?.colorHex ?? "#999999")).frame(width: 10, height: 10)
                                 Text(modes.first { $0.id == r.modeID }?.name ?? "Pick a mode")
                             }
                         }

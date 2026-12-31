@@ -222,7 +222,7 @@ struct HabitQuery: EntityQuery {
     }
 }
 
-/// Log one: a glass of water, the next step, or a tick. Used by the Habits widget and Siri.
+/// Log one: a glass of water, the next step, or a tick. Used by Siri and Shortcuts.
 struct LogHabitIntent: AppIntent {
     static var title: LocalizedStringResource = "Log a habit"
     static var description = IntentDescription("Adds one to a habit: a glass, the next step, or a tick.")
@@ -235,17 +235,44 @@ struct LogHabitIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let ctx = ModelContext(Store.container)
-        Store.resetRoutines(ctx)
-        let id = habit.id
-        var d = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
-        d.fetchLimit = 1
-        guard let h = try? ctx.fetch(d).first else { return .result(dialog: "That habit is gone.") }
+        guard let h = Self.find(habit.id, ctx) else { return .result(dialog: "That habit is gone.") }
+        // Asked for twice, it stays done.
+        if h.done { return .result(dialog: "\(h.title) is already done today.") }
         h.logOne()
         try? ctx.save()
         WidgetCenter.shared.reloadAllTimelines()
         let p = h.progress()
         let said = h.done ? "\(h.title) done." : (p.1 > 0 ? "\(h.title): \(p.0) of \(p.1)." : "\(h.title) logged.")
         return .result(dialog: "\(said)")
+    }
+
+    @MainActor
+    static func find(_ id: UUID, _ ctx: ModelContext) -> TaskItem? {
+        Store.resetRoutines(ctx)
+        var d = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
+        d.fetchLimit = 1
+        return try? ctx.fetch(d).first
+    }
+}
+
+/// A tap on the Habits widget. The same as in the app: a second tap on a finished one takes the tick back.
+struct TapHabitIntent: AppIntent {
+    static var title: LocalizedStringResource = "Tap a habit"
+    static var isDiscoverable = false
+
+    @Parameter(title: "Habit") var habit: HabitEntity
+
+    init() {}
+    init(habit: HabitEntity) { self.habit = habit }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let ctx = ModelContext(Store.container)
+        guard let h = LogHabitIntent.find(habit.id, ctx) else { return .result() }
+        h.logOne()
+        try? ctx.save()
+        WidgetCenter.shared.reloadAllTimelines()
+        return .result()
     }
 }
 

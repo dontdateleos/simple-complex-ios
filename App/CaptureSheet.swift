@@ -259,7 +259,7 @@ struct CaptureSheet: View {
 
     // MARK: Bits
 
-    private func color(_ id: UUID) -> Color { Color(hex: modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
+    private func color(_ id: UUID) -> Color { Palette.dot(modes.first { $0.id == id }?.colorHex ?? "#9A958D") }
     private func name(_ id: UUID) -> String { modes.first { $0.id == id }?.name ?? "" }
     private func label(_ d: Draft) -> String {
         let p = projects.first { $0.id == d.project }?.name
@@ -272,7 +272,7 @@ struct CaptureSheet: View {
                 let on = item.0 == selected
                 Button { pick(item.0) } label: {
                     HStack(spacing: 6) {
-                        if let hex = item.2 { RoughCircle().fill(Color(hex: hex)).frame(width: 12, height: 12) }
+                        if let hex = item.2 { RoughCircle().fill(Palette.dot(hex)).frame(width: 12, height: 12) }
                         Text(item.1)
                     }
                     .font(.subheadline)

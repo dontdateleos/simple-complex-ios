@@ -170,12 +170,18 @@ struct PlacesPage: View {
     @State private var newName = ""
     @State private var finding = false
     @State private var failed = false
+    @State private var status = Places.shared.status
 
     var body: some View {
         List {
             Section {
                 Text("Arrive somewhere and the clock starts in its mode. Leave, and it stops. Works with the app closed.")
                     .font(.subheadline).foregroundStyle(Color.mute)
+            }
+            if status == .denied || status == .restricted {
+                Section { SettingsLine(text: "Location is off for Dot Points, so a place can't switch anything.") }
+            } else if status == .authorizedWhenInUse && !places.isEmpty {
+                Section { SettingsLine(text: "Location is only on while the app is open. Set it to Always, or arriving does nothing with the app closed.") }
             }
             if !places.isEmpty {
                 Section {
@@ -210,6 +216,8 @@ struct PlacesPage: View {
         .scrollContentBackground(.hidden)
         .background(Color.paper)
         .navigationTitle("Places")
+        // Back from an answer, or from Settings.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in status = Places.shared.status }
         .alert("Name this place", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Gym, Office, Home…", text: $newName)
             Button("Add") { add() }
@@ -220,14 +228,14 @@ struct PlacesPage: View {
     private func row(_ p: Binding<Place>) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Image(systemName: "mappin.circle.fill").foregroundStyle(Color(hex: colour(p.wrappedValue.modeID)))
+                Image(systemName: "mappin.circle.fill").foregroundStyle(Palette.dot(colour(p.wrappedValue.modeID)))
                 TextField("Name", text: p.name).font(.headline).onSubmit(save)
                 Spacer()
                 Menu {
                     ForEach(modes) { m in Button(m.name) { p.wrappedValue.modeID = m.id; save() } }
                 } label: {
                     HStack(spacing: 6) {
-                        RoughCircle().fill(Color(hex: colour(p.wrappedValue.modeID))).frame(width: 10, height: 10)
+                        RoughCircle().fill(Palette.dot(colour(p.wrappedValue.modeID))).frame(width: 10, height: 10)
                         Text(modes.first { $0.id == p.wrappedValue.modeID }?.name ?? "Mode").fontWeight(.semibold)
                     }
                     .foregroundStyle(Color.ink)
@@ -261,7 +269,7 @@ struct PlacesPage: View {
     private func add() {
         guard let loc = naming else { return }
         let name = newName.trimmingCharacters(in: .whitespaces)
-        let mode = modes.first { $0.isRest } ?? modes.first
+        let mode = modes.first { $0.id == Clock.activeModeID } ?? modes.first
         guard let mode else { return }
         places.append(Place(name: name.isEmpty ? "Place \(places.count + 1)" : name,
                             lat: loc.coordinate.latitude, lon: loc.coordinate.longitude, modeID: mode.id))

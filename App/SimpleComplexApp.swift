@@ -64,16 +64,17 @@ final class AppModel {
     struct Toast {
         let id = UUID()
         let text: String
-        /// Takes it back, when it can be.
+        /// What the button does: takes it back, unless `button` says something else.
         let undo: (() -> Void)?
+        var button = "Undo"
     }
 
     /// With `undo`, it stays longer and offers Undo; longer still with VoiceOver, which has to get to it.
-    func show(_ message: String, undo: (() -> Void)? = nil) {
-        let t = Toast(text: message, undo: undo)
+    func show(_ message: String, button: String = "Undo", undo: (() -> Void)? = nil) {
+        let t = Toast(text: message, undo: undo, button: button)
         toast = t
         let voice = UIAccessibility.isVoiceOverRunning
-        if voice { UIAccessibility.post(notification: .announcement, argument: undo == nil ? message : "\(message). Undo is at the bottom of the screen.") }
+        if voice { UIAccessibility.post(notification: .announcement, argument: undo == nil ? message : "\(message). \(button) is at the bottom of the screen.") }
         #if DEBUG
         // Held for its picture.
         if Shots.screen == "undo" || ProcessInfo.processInfo.arguments.contains("-holdToast") { return }
@@ -82,5 +83,19 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(undo == nil ? 2.6 : voice ? 20 : 6))
             if toast?.id == t.id { toast = nil }
         }
+    }
+
+    /// Doing this now: the clock starts (or moves) to the task's mode, counting toward its project.
+    func start(_ task: TaskItem, _ ctx: ModelContext) {
+        let undo = Clock.undoable(ctx) { Clock.count(task.projectID, in: task.modeID, ctx) }
+        viewID = nil
+        refresh()
+        let project = task.projectID.flatMap { id in Store.projects(ctx).first { $0.id == id }?.name }
+        show("Clock on \(project ?? Store.mode(task.modeID, ctx)?.name ?? "it")") { undo(); self.refresh() }
+    }
+
+    /// The clock is running where this task counts.
+    func isOn(_ task: TaskItem) -> Bool {
+        runningSince != nil && activeID == task.modeID && (task.projectID == nil || task.projectID == projectID)
     }
 }

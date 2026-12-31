@@ -65,7 +65,7 @@ enum Nudges {
 
     // MARK: Calendar
 
-    /// A notification at the start of each matching event in the next two days.
+    /// A notification at the start of each matching event in the next week, so it still offers if the app isn't opened for days.
     static func scheduleCalendar(_ ctx: ModelContext) {
         let pendingIDs = { (prefix: String) async -> [String] in
             await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
@@ -77,7 +77,7 @@ enum Nudges {
             guard !rules.isEmpty else { return }
             let store = CalendarSwitch.store
             let now = Date.now
-            let events = store.events(matching: store.predicateForEvents(withStart: now, end: now.addingTimeInterval(48 * 3600), calendars: nil))
+            let events = store.events(matching: store.predicateForEvents(withStart: now, end: now.addingTimeInterval(7 * 86400), calendars: nil))
                 .filter { !$0.isAllDay && $0.startDate > now && !CalendarSwitch.isOff($0) }
                 .sorted { $0.startDate < $1.startDate }
             for e in events.prefix(30) {
@@ -99,14 +99,15 @@ enum Nudges {
 
     // MARK: Auto-switch times
 
-    /// A notification at each auto-switch time in the next two days, so it can switch with the app closed.
+    /// A notification at each auto-switch time in the next week, so it can switch with the app closed.
+    /// The nearest sixteen: with thirty events and the rest, iOS keeps 64 at most.
     static func scheduleRules(_ ctx: ModelContext) {
         let now = Date.now, cal = Calendar.current
         // Read first: `ctx` isn't kept for later.
         var list: [(mode: UUID, name: String, at: Date)] = []
         for m in Store.modes(ctx) {
             for r in m.rules {
-                for d in 0..<2 {
+                for d in 0..<7 {
                     guard let day = cal.date(byAdding: .day, value: d, to: now), r.applies(on: day),
                           let at = cal.date(bySettingHour: r.hour, minute: r.minute, second: 0, of: day), at > now.addingTimeInterval(5) else { continue }
                     // Already there, and it's today: nothing to switch.
@@ -265,7 +266,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        // With the app open, an auto-switch time switches by itself.
-        notification.request.content.userInfo["kind"] as? String == "rule" ? [] : [.banner, .sound]
+        // With the app open, an auto-switch time or an event switches by itself.
+        ["rule", "cal"].contains(notification.request.content.userInfo["kind"] as? String ?? "") ? [] : [.banner, .sound]
     }
 }

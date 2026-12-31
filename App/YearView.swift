@@ -181,7 +181,7 @@ struct YearCard: View {
         let lead = (cal.component(.weekday, from: jan1) + 5) % 7 // Monday = 0
         let cells: [Int?] = Array(repeating: nil, count: lead) + data.days.indices.map { Optional($0) }
         let weeks = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
-        let colour = { (id: UUID) in modes.first { $0.id == id }.map { Color(hex: $0.colorHex) } ?? Color.mute }
+        let colour = { (id: UUID) in modes.first { $0.id == id }.map { Palette.dot($0.colorHex) } ?? Color.mute }
         let todayIndex = data.days.count - data.future - 1
 
         VStack(alignment: .leading, spacing: 10) {
@@ -209,7 +209,7 @@ struct YearCard: View {
             HStack(spacing: 14) {
                 ForEach(modes) { m in
                     HStack(spacing: 5) {
-                        RoughCircle().fill(Color(hex: m.colorHex)).frame(width: 9, height: 9).overlay(RoughCircle().stroke(Color.line))
+                        RoughCircle().fill(Palette.dot(m.colorHex)).frame(width: 9, height: 9).overlay(RoughCircle().stroke(Color.line))
                         Text(m.name)
                     }
                 }

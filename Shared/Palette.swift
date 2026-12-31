@@ -64,9 +64,23 @@ enum Palette {
     /// A project's shade of its mode colour: the first is the colour itself, later ones step lighter (or darker, on light colours).
     /// Nil is time with no project, faded toward the background.
     static func shade(_ hex: String, _ index: Int?) -> Color {
-        guard let index else { return Color(hex: hex).mix(with: .paper, by: 0.7) }
+        guard let index else { return dot(hex).mix(with: .paper, by: 0.7) }
         let toward = isLight(hex) ? Color(hex: "#1D1C1A") : Color(hex: "#F5F1EA")
-        return Color(hex: hex).mix(with: toward, by: [0, 0.42, 0.22, 0.6][index % 4])
+        return dot(hex).mix(with: toward, by: [0, 0.42, 0.22, 0.6][index % 4])
+    }
+
+    /// A mode's colour for a dot or a bar on the paper. In dark mode a dark one (Work's grey, Build's blue) is
+    /// lifted toward white, or it disappears into the page.
+    static func dot(_ hex: String) -> Color {
+        guard !isLight(hex) else { return Color(hex: hex) }
+        return Color(uiColor: UIColor { t in
+            let base = UIColor(hex: hex)
+            guard t.userInterfaceStyle == .dark else { return base }
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            base.getRed(&r, green: &g, blue: &b, alpha: nil)
+            let up = { (v: CGFloat) in v + (1 - v) * 0.45 }
+            return UIColor(red: up(r), green: up(g), blue: up(b), alpha: 1)
+        })
     }
 
     /// Text colour that reads on top of a mode colour.

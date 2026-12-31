@@ -36,6 +36,7 @@ struct ModesSheet: View {
                 } footer: {
                     Text("Arrive somewhere, switch mode. Leave, and the clock stops.")
                 }
+                NoticesOff()
                 CalendarSection()
                 BlockNudgeSection()
                 DayWrapSection()
@@ -112,7 +113,6 @@ private struct ModeEditor: View {
     let delete: () -> Void
     @State private var showColours = false
     @Environment(\.modelContext) private var ctx
-    @Environment(\.colorScheme) private var scheme
     @Query(sort: \Project.order) private var allProjects: [Project]
 
     private var projects: [Project] { allProjects.filter { $0.modeID == mode.id } }
@@ -160,14 +160,14 @@ private struct ModeEditor: View {
                 ForEach([30, 60, 90, 120, 180, 240, 360, 480], id: \.self) { Text("\(fmt(TimeInterval($0 * 60))) a day").tag($0) }
             }
 
-            ForEach(Array(mode.rules.enumerated()), id: \.element.id) { i, rule in
+            ForEach(mode.rules) { rule in
                 HStack {
-                    DatePicker("Switch at", selection: timeBinding(i), displayedComponents: .hourAndMinute)
-                    Picker("", selection: daysBinding(i)) {
+                    DatePicker("Switch at", selection: timeBinding(rule), displayedComponents: .hourAndMinute)
+                    Picker("", selection: daysBinding(rule)) {
                         ForEach(AutoRule.Days.allCases) { Text($0.label).tag($0) }
                     }
                     .labelsHidden()
-                    Button(role: .destructive) { var r = mode.rules; r.remove(at: i); mode.rules = r } label: { Image(systemName: "minus.circle") }
+                    Button(role: .destructive) { mode.rules = mode.rules.filter { $0.id != rule.id } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Remove time")
                 }
@@ -205,16 +205,17 @@ private struct ModeEditor: View {
     // Form rows ignore the Section tint for plain buttons, so labels use this directly.
     // In dark mode a dark colour (Work's grey, Build's blue) is lifted toward white, or it disappears on the dark rows.
     private var accent: Color {
-        if Palette.isLight(mode.colorHex) { return Color.ink }
-        return scheme == .dark ? Color(hex: mode.colorHex).mix(with: .white, by: 0.45) : Color(hex: mode.colorHex)
+        Palette.isLight(mode.colorHex) ? Color.ink : Palette.dot(mode.colorHex)
     }
 
-    private func timeBinding(_ i: Int) -> Binding<Date> {
+    /// Found by its id each time: another phone, or Grok, can change the list while this is open.
+    private func timeBinding(_ rule: AutoRule) -> Binding<Date> {
         Binding {
-            let r = mode.rules[i]
+            let r = mode.rules.first { $0.id == rule.id } ?? rule
             return Calendar.current.date(bySettingHour: r.hour, minute: r.minute, second: 0, of: .now) ?? .now
         } set: { d in
             var rules = mode.rules
+            guard let i = rules.firstIndex(where: { $0.id == rule.id }) else { return }
             let c = Calendar.current.dateComponents([.hour, .minute], from: d)
             rules[i].hour = c.hour ?? 9; rules[i].minute = c.minute ?? 0
             mode.rules = rules
@@ -223,9 +224,12 @@ private struct ModeEditor: View {
         }
     }
 
-    private func daysBinding(_ i: Int) -> Binding<AutoRule.Days> {
-        Binding { mode.rules[i].days } set: { v in
-            var rules = mode.rules; rules[i].days = v; mode.rules = rules
+    private func daysBinding(_ rule: AutoRule) -> Binding<AutoRule.Days> {
+        Binding { (mode.rules.first { $0.id == rule.id } ?? rule).days } set: { v in
+            var rules = mode.rules
+            guard let i = rules.firstIndex(where: { $0.id == rule.id }) else { return }
+            rules[i].days = v
+            mode.rules = rules
             try? ctx.save()
             Clock.markPastFired(ctx)
         }
@@ -261,6 +265,41 @@ private struct ProjectRow: View {
         } message: {
             let t = Clock.projectTotal(project.id, ever: true, ctx)
             Text((t >= 60 ? "Its \(fmt(t)) stays in the mode, but no longer counts as \(project.name). " : "") + "Its tasks stay in the mode.")
+        }
+    }
+}
+
+/// Notifications refused: say so once, where the things that need them are, with the way to turn them on.
+private struct NoticesOff: View {
+    @State private var off = false
+
+    var body: some View {
+        Group {
+            if off {
+                Section {
+                    SettingsLine(text: "Notifications are off, so set times, events, blocks and the day wrap can't reach you.",
+                                 url: UIApplication.openNotificationSettingsURLString)
+                }
+            }
+        }
+        .task { await check() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await check() } }
+    }
+
+    private func check() async { off = await Nudges.center.notificationSettings().authorizationStatus == .denied }
+}
+
+/// Something the phone's settings have turned off, and a link to them.
+struct SettingsLine: View {
+    let text: String
+    var url = UIApplication.openSettingsURLString
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text).font(.subheadline).foregroundStyle(Color.mute)
+            if let u = URL(string: url) {
+                Link("Open Settings", destination: u).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(minHeight: 32)
+            }
         }
     }
 }

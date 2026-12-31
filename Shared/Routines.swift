@@ -161,7 +161,11 @@ extension TaskItem {
     /// The pill's one-tap action: one more for a count, the next step for steps, else tick.
     func logOne(on date: Date = .now) {
         // At its target it stays there: a stray tap isn't a ninth glass.
-        if counted { if count(on: date) < target { addCount(1, on: date) }; return }
+        if counted {
+            if count(on: date) < target { addCount(1, on: date) }
+            else if !done { setDone(true, on: date, steps: false) }
+            return
+        }
         if let next = steps(on: date).first(where: { !isTicked($0, on: date) }) { toggle(next, on: date); return }
         setDone(!done, on: date)
     }
@@ -239,7 +243,6 @@ extension TaskItem {
         ticks = t
     }
 
-    /// Whole days since a one-off task was added and still open: 1 is "from yesterday".
     /// Hide it without deleting: done, but with no done date, so no list or count picks it up.
     func letGo() { done = true; doneAt = nil; letGoAt = .now; focusDay = "" }
     func restore() { done = false; doneAt = nil; letGoAt = nil }
@@ -248,6 +251,37 @@ extension TaskItem {
     /// Planned for this day (by the day wrap or Grok's morning plan), and still open.
     func isFocus(on date: Date = .now) -> Bool { !done && !focusDay.isEmpty && focusDay == Self.dayKey(date) }
 
+    /// Its place among the day's three, if it was locked in for that day (see `LockIn`).
+    func lock(on day: String) -> Int? {
+        // Most tasks never have one, and this is asked on every redraw.
+        guard ticksJSON.contains("\"lock\"") else { return nil }
+        return lockEntry(day)?.n
+    }
+
+    /// Lock it in for a day, change its place, or with nil take it out. Kept with the ticks, so the iCloud copy needs
+    /// no new field: "2026-12-31:1:" is the day, its place, and the day it was planned for before.
+    func setLock(_ n: Int?, on day: String) {
+        var t = ticks
+        let before = lockEntry(day)?.before ?? focusDay
+        var list = (t["lock"] ?? []).filter { !$0.hasPrefix(day + ":") }
+        if let n { list.append("\(day):\(n):\(before)") }
+        // The last few days are enough to say how each one went.
+        t["lock"] = list.isEmpty ? nil : Array(list.suffix(3))
+        ticks = t
+    }
+
+    /// The day it was planned for before it was locked in.
+    func dayBeforeLock(on day: String) -> String { lockEntry(day)?.before ?? "" }
+
+    private func lockEntry(_ day: String) -> (n: Int, before: String)? {
+        for e in ticks["lock"] ?? [] {
+            let p = e.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            if p.count == 3, p[0] == day, let n = Int(p[1]) { return (n, p[2]) }
+        }
+        return nil
+    }
+
+    /// Whole days since a one-off task was added and still open: 1 is "from yesterday".
     func daysOpen(now: Date = .now) -> Int {
         guard !done, !repeats else { return 0 }
         let cal = Calendar.current
@@ -256,16 +290,24 @@ extension TaskItem {
 }
 
 extension Store {
-    /// Routines come back each morning: untick any done before today.
+    /// Routines come back each morning: untick any done before today. One ticked today but showing open
+    /// (another phone's copy can arrive in halves) is put right too, or it could never be finished.
     @MainActor
     static func resetRoutines(_ ctx: ModelContext) {
-        let start = Calendar.current.startOfDay(for: .now)
-        let done = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.done && $0.repeatDays != "" }))) ?? []
+        let now = Date.now, start = Calendar.current.startOfDay(for: now)
+        let routines = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.repeatDays != "" }))) ?? []
         var changed = false
-        for t in done where (t.doneAt ?? .distantPast) < start {
-            t.done = false
-            t.doneAt = nil
-            changed = true
+        for t in routines {
+            if t.done && (t.doneAt ?? .distantPast) < start {
+                t.done = false
+                t.doneAt = nil
+                changed = true
+            }
+            if !t.done && t.wasDone(on: now) {
+                t.done = true
+                t.doneAt = now
+                changed = true
+            }
         }
         if changed { try? ctx.save() }
         purgeLetGo(ctx)

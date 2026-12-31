@@ -30,7 +30,10 @@ CAPTURE NOW, SORT LATER
 Type tasks one per line. On iPhones with Apple Intelligence, Sort puts them into the right mode, on the phone.
 
 IT CAN SWITCH FOR YOU
-At a time you set, when a calendar event starts, when you arrive somewhere, or when a Focus turns on.
+Arrive somewhere you've saved, or turn on a Focus, and the clock moves by itself. At a time you set, or when a calendar event starts, it offers, and one tap does it.
+
+THREE FOR TOMORROW
+In the evening, lock in the three that matter most. The first is waiting in the morning.
 
 HABITS AND ROUTINES
 Things that come back, with their steps, on the days you choose.

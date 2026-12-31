@@ -282,22 +282,26 @@ final class GrokLink {
         }
     }
 
-    /// Takes back the suggestion just applied, when it can be.
+    /// Takes back the suggestion `apply` has just added, when it can be.
     private(set) var undo: (() -> Void)?
 
-    /// Add: apply it on the phone, then mark it added. Let go: just mark it.
-    func decide(_ s: Suggestion, add: Bool, _ ctx: ModelContext) async -> String? {
-        guard decided[s.id] == nil else { return nil }
+    /// Add: apply it on the phone, then mark it added. Let go: just mark it. The server hears of it afterwards, so what
+    /// comes back, with this suggestion's own undo, is there before the next one can be tapped.
+    func decide(_ s: Suggestion, add: Bool, _ ctx: ModelContext) -> (message: String?, undo: (() -> Void)?) {
+        guard decided[s.id] == nil else { return (nil, nil) }
         undo = nil
         var message: String?
         if add {
-            do { message = try apply(s, ctx) } catch { return error.localizedDescription }
+            do { message = try apply(s, ctx) } catch { return (error.localizedDescription, nil) }
         }
+        let back = undo
+        undo = nil
         decided[s.id] = add
         suggestions.removeAll { $0.id == s.id }
-        _ = try? await Backend.rpc("sc_decide", ["p_id": s.id, "p_add": add])
+        // With no signal, `loadSuggestions` tells the server later.
+        Task { _ = try? await Backend.rpc("sc_decide", ["p_id": s.id, "p_add": add]) }
         changed()
-        return message
+        return (message, back)
     }
 
     /// Plain words for a suggestion's card.
@@ -658,6 +662,7 @@ final class GrokLink {
                     if !t.steps.isEmpty { d["steps"] = t.steps.map { ["title": $0.title, "done": t.isTicked($0)] } }
                     if !t.note.isEmpty { d["note"] = t.note }
                     if t.isFocus(on: now) { d["planned_for_today"] = true }
+                    if let n = t.lock(on: TaskItem.dayKey(now)), t.isFocus(on: now) { d["locked_in_today"] = n }
                     return d
                 },
                 "routines": mine.filter(\.repeats).map { t -> [String: Any] in
@@ -770,7 +775,7 @@ final class GrokLink {
         `routines` shows how my repeating tasks and habits are going (done vs due over the last 7 days, streaks). When one slips, coach: suggest making it smaller (split it, fewer times a day) or dropping a step, never piling on more.
 
         ## Every morning
-        If you can run scheduled tasks, each morning before \(DayWrap.minutes >= 12 * 60 ? "work" : "the day") starts: read my app, then send one plan_day. Look at `today_calendar` (my timed events today, if I've shared them), tasks with `planned_for_today`, stuck tasks (high `open_days`) and how my modes went yesterday. Pick the mode that fits the first free stretch, and three small tasks from it. Put the reasoning in p_note in one sentence. Don't plan anything after `day_ends_at`.
+        If you can run scheduled tasks, each morning before \(DayWrap.minutes >= 12 * 60 ? "work" : "the day") starts: read my app, then send one plan_day. Tasks with `locked_in_today` (1 to 3) are the ones I picked last night as most important: plan around those first, in that order. Look at `today_calendar` (my timed events today, if I've shared them), tasks with `planned_for_today`, stuck tasks (high `open_days`) and how my modes went yesterday. Pick the mode that fits the first free stretch, and three small tasks from it. Put the reasoning in p_note in one sentence. Don't plan anything after `day_ends_at`.
 
         ## Every Sunday
         If you can run scheduled tasks, on Sunday evening read my app and send one week_review: a short headline (where the time went), one plain sentence on what slipped (modes behind their target, routines missed, stuck tasks), and the one change most likely to help next week. Small, kind and specific; never more than one change.

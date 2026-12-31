@@ -148,6 +148,40 @@ final class ForgottenClockTests: ClockCase {
         XCTAssertEqual(hours(sessions()), 1, accuracy: 0.001)
     }
 
+    func testALateSwitchCanCountFromItsTime() {
+        run(build, "2025-06-10 07:00", "2025-06-10 09:20")
+        Clock.start(work.id, ctx, from: at("2025-06-10 09:20"))
+        Clock.countFrom(at("2025-06-10 09:00"), ctx)
+        XCTAssertEqual(Clock.runningSince, at("2025-06-10 09:00"))
+        XCTAssertEqual(sessions().map(\.end), [at("2025-06-10 09:00")], "what Build ran since goes to Work")
+    }
+
+    func testStartingATaskCanBeTakenBack() {
+        Clock.start(build.id, ctx, from: ago(30))
+        let since = Clock.runningSince
+        let undo = Clock.undoable(ctx) { Clock.count(nil, in: work.id, ctx) }
+        XCTAssertEqual(Clock.activeModeID, work.id)
+        XCTAssertEqual(sessions().count, 1)
+        undo()
+        XCTAssertEqual(Clock.activeModeID, build.id)
+        XCTAssertEqual(Clock.runningSince, since)
+        XCTAssertTrue(sessions().isEmpty, "it's one stretch again")
+    }
+
+    func testMidnightOnTheEndWheelIsTheEndOfTheDay() {
+        let start = at("2025-06-10 22:00"), midnight = at("2025-06-11 00:00")
+        XCTAssertEqual(FixTime.end(midnight, on: start, upTo: midnight), midnight)
+        XCTAssertEqual(FixTime.end(at("2025-06-11 23:30"), on: start, upTo: midnight), at("2025-06-10 23:30"))
+        XCTAssertEqual(FixTime.end(at("2025-06-11 21:00"), on: start, upTo: midnight), at("2025-06-10 22:01"), "never before the start")
+    }
+
+    func testUsingTheAppPutsOffTheQuestion() {
+        Clock.start(build.id, ctx, from: ago(90))
+        Store.defaults.set(ago(60), forKey: "lastActive")
+        Clock.used(ctx)
+        XCTAssertLessThan(Date.now.timeIntervalSince(Clock.lastActive ?? .distantPast), 5)
+    }
+
     func testAnAutoSwitchLongGoneOrAlreadyDoneIsLeft() throws {
         let now = Calendar.current.dateComponents([.hour, .minute], from: .now)
         let minutes = now.hour! * 60 + now.minute!
@@ -315,6 +349,25 @@ final class OverrunTests: ClockCase {
         XCTAssertTrue(Clock.unsure.isEmpty)
     }
 
+    func testOpeningTheAppSoonAfterAnEventAsks() throws {
+        event(from: 100, to: 30)
+        let since = Clock.runningSince
+        XCTAssertNotNil(CalendarSwitch.settle(ctx))
+        Clock.askAfterEvent(since: since, ctx)
+        let ask = try XCTUnwrap(Clock.unsure.first)
+        XCTAssertEqual(ask.to.timeIntervalSince(ask.from), 1800, accuracy: 5)
+        Clock.answer(ask, yes: true, ctx)
+        XCTAssertEqual(hours(sessions()) * 60, 100, accuracy: 0.2)
+    }
+
+    func testOpeningItTheNextMorningDoesnt() {
+        event(from: 900, to: 800)
+        let since = Clock.runningSince
+        _ = CalendarSwitch.settle(ctx)
+        Clock.askAfterEvent(since: since, ctx)
+        XCTAssertTrue(Clock.unsure.isEmpty)
+    }
+
     func testAnAskSavedBeforeStillOpens() throws {
         let old = #"[{"id":"\#(UUID().uuidString)","mode":"\#(work.id.uuidString)","pieces":[{"start":0,"end":60}],"counted":false}]"#
         XCTAssertNil(try JSONDecoder().decode([Unsure].self, from: Data(old.utf8)).first?.afterEvent)
@@ -350,6 +403,21 @@ final class CountingTests: ClockCase {
         for _ in 1...5 { t.logOne() }
         XCTAssertEqual(t.count(), 3)
         XCTAssertTrue(t.done)
+    }
+
+    /// Two phones' copies can meet with today's tick in one and "open" in the other. It has to be possible to finish.
+    func testAFullHabitThatShowsOpenIsPutRight() throws {
+        let t = task("Water", days: Set(1...7), habit: true)
+        t.target = 2
+        t.logOne(); t.logOne()
+        t.done = false; t.doneAt = nil
+        t.logOne()
+        XCTAssertTrue(t.done, "one tap finishes it")
+        XCTAssertEqual(t.count(), 2)
+        t.done = false; t.doneAt = nil
+        try ctx.save()
+        Store.resetRoutines(ctx)
+        XCTAssertTrue(t.done, "and so does opening the app")
     }
 
     func testEveryDayAtOnceMatchesOneAtATime() {

@@ -2,19 +2,21 @@ import SwiftUI
 import SwiftData
 
 /// Everything the app wants to ask or tell you, in one stack above the tasks: only one card shows, and the
-/// rest wait behind it. In order: time to check, wrapping up the day, "Was this Website?", Grok's suggestions, the week.
+/// rest wait behind it. In order: time to check, the day's three, wrapping up the day, "Was this Website?", Grok's suggestions, the week.
 struct Deck: View {
     let mode: UUID?
     let openWrap: () -> Void
     /// Opens Time at the week.
     let openWeek: () -> Void
+    let openTask: (TaskItem) -> Void
 
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var type
     @State private var link = GrokLink.shared
     @Query(filter: #Predicate<TaskItem> { !$0.done }) private var open: [TaskItem]
-    @Query(filter: #Predicate<TaskItem> { $0.done }) private var done: [TaskItem]
+    /// What was finished in the last few days.
+    @Query private var done: [TaskItem]
     @Query(sort: \Mode.order) private var modes: [Mode]
     @Query private var projects: [Project]
     @Query private var sessions: [Session]
@@ -26,22 +28,27 @@ struct Deck: View {
         let sunday = cal.component(.weekday, from: .now) == 2 ? cal.date(byAdding: .day, value: -1, to: .now)! : .now
         return TaskItem.dayKey(sunday)
     }
+    /// The day you last wrapped up. Its card is done until the next evening.
+    @AppStorage(DayWrap.wrappedKey, store: Store.defaults) private var wrapped = ""
     @State private var left = Set(Store.defaults.stringArray(forKey: ProjectAsk.key) ?? [])
 
-    init(mode: UUID?, openWrap: @escaping () -> Void, openWeek: @escaping () -> Void) {
+    init(mode: UUID?, openWrap: @escaping () -> Void, openWeek: @escaping () -> Void, openTask: @escaping (TaskItem) -> Void) {
         self.mode = mode
         self.openWrap = openWrap
         self.openWeek = openWeek
+        self.openTask = openTask
         // Looking back three days is enough to remember what it was.
         let from = Calendar.current.date(byAdding: .day, value: -3, to: Calendar.current.startOfDay(for: .now))!
         let id = mode ?? UUID()
         _sessions = Query(filter: #Predicate<Session> { $0.modeID == id && $0.start > from && $0.projectID == nil },
                           sort: \Session.start, order: .reverse)
+        _done = Query(filter: #Predicate<TaskItem> { $0.done && $0.doneAt != nil && $0.doneAt! >= from })
     }
 
     enum Card: Identifiable {
         case welcome
         case unsure(Unsure)
+        case three(TaskItem, done: Int, of: Int)
         case wrap(Int)
         case ask(ProjectAsk)
         case grok(Suggestion)
@@ -51,6 +58,7 @@ struct Deck: View {
             switch self {
             case .welcome: "welcome"
             case .unsure(let u): "unsure-\(u.id)"
+            case .three(let t, _, _): "three-\(t.id)"
             case .wrap: "wrap"
             case .ask(let a): "ask-\(a.session.id)"
             case .grok(let s): "grok-\(s.id)"
@@ -63,11 +71,18 @@ struct Deck: View {
         var out: [Card] = []
         if app.runningSince == nil && !Clock.everStarted(ctx) { out.append(.welcome) }
         out += app.unsure.filter { u in modes.contains { $0.id == u.mode } && Clock.stands(u, ctx) }.map(Card.unsure)
-        if DayWrap.enabled && DayWrap.isEvening() {
+        let today = TaskItem.dayKey(DayWrap.day())
+        let picks = LockIn.picks(open + done, on: today)
+        let three = picks.first { !$0.done }.map { Card.three($0, done: picks.filter(\.done).count, of: picks.count) }
+        let evening = DayWrap.isEvening()
+        if let three, !evening { out.append(three) }
+        if DayWrap.enabled && evening && wrapped != today {
             let tomorrow = DayWrap.tomorrowKey()
             let n = open.filter { !$0.repeats && !$0.isHabit && $0.focusDay < tomorrow }.count
-            if n > 0 { out.append(.wrap(n)) }
+            if n > 0 || LockIn.picks(open, on: tomorrow).isEmpty { out.append(.wrap(n)) }
         }
+        // In the evening, wrapping up comes first.
+        if let three, evening { out.append(three) }
         if let a = ProjectAsk.find(in: sessions, done: done, projects: projects, skipping: left) { out.append(.ask(a)) }
         // The Sunday review goes ahead of Grok's other cards.
         let mine = link.suggestions.filter(belongsHere)
@@ -101,7 +116,8 @@ struct Deck: View {
                 switch card {
                 case .welcome: welcome
                 case .unsure(let u): UnsureCard(ask: u)
-                case .wrap(let n): line("\(n) left to sort today", button: "Wrap up", action: openWrap)
+                case .three(let t, let done, let of): ThreeCard(task: t, done: done, of: of, open: openTask)
+                case .wrap(let n): line(n > 0 ? "\(n) left to sort today" : "Pick tomorrow's three", button: "Wrap up", action: openWrap)
                 case .ask(let a): ProjectAskCard(ask: a) { withAnimation(.snappy) { _ = left.insert(a.session.id.uuidString) } }
                 case .grok(let s): SuggestionCard(s: s)
                 case .week(let text): line(text, button: "Recap") {
@@ -204,7 +220,8 @@ struct Deck: View {
                             }
                         }
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .contentShape(Rectangle())
+                        // Small to look at, big enough for a finger.
+                        .contentShape(Rectangle().inset(by: -14))
                     }
                     .buttonStyle(.plain)
                     .padding(.top, CGFloat(behind) * 6 + 2)

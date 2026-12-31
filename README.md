@@ -23,7 +23,8 @@ Needs iOS 26 and Xcode 26.
 | **Rings** | Each dot's ring fills with today's time in that mode, toward its daily target or your block. |
 | **Tasks** | Tap the circle to tick, tap the text to edit, swipe left to move or delete, hold and drag to reorder. Pull one to the right to start the clock on it. A tick, a move, a delete and Let go can all be undone for a few seconds. Done tasks stay until midnight, then live on in History. |
 | **Habits** | A pill each, on every mode. Tap to log one. Finished ones fold into "2 done". |
-| **Cards** | Wrapping up the day, "Was this …?", Grok's suggestions and the week's recap share one card at a time above the tasks. Swipe for the next. |
+| **Day wrap** | In the evening: how the day went, then lock in tomorrow's three. Tap a leftover to pick it, or type one. The next day they lead their lists, and a card brings up each in turn: **Start** moves the clock to it, then **Done**. Everything else can go to tomorrow or be let go. |
+| **Cards** | The day's three, wrapping up the day, "Was this …?", Grok's suggestions and the week's recap share one card at a time above the tasks. Swipe for the next. |
 | **Quick capture** | **+** at the top. One task per line. Headings like `Admin:` send the lines below to that mode. With Apple Intelligence, **Sort** puts each task into the right mode and project on the device, and you can tap a row to move it before adding. A day, a repeat or a project at the end of a line is picked out: "tomorrow", "every Sunday", "#Website". |
 | **Time & history** | Tap the handle or **Time and history ↑**: today's strip and totals, sessions you can fix, delete or add, this week, the weekly recap (shareable), and every past day, filterable by mode; tap a day to fix its times. **Export** makes a CSV of your sessions. |
 | **Modes** | ••• : name, colour, projects with goals, an optional daily target, and auto-switch times. |

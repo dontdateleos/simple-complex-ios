@@ -12,10 +12,12 @@ struct FocusView: View {
 
     @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
     @Query(sort: \Project.order) private var projects: [Project]
-    @Query(sort: \TaskItem.createdAt) private var tasks: [TaskItem]
+    /// What's open, and what was finished today. Years of done tasks aren't read just to draw this.
+    @Query private var tasks: [TaskItem]
 
     @State private var projectFilter: UUID?
-    @State private var newTask = ""
+    /// What's typed in the add line. Only that line reads it, so a letter doesn't redraw the whole screen.
+    @State private var draft = AddLine.Draft()
     @State private var showTime: TimeSheet.Place?
     @State private var showCapture = false
     @State private var showModes = false
@@ -29,7 +31,8 @@ struct FocusView: View {
     /// Room for the row of dots.
     @State private var dotsWidth: CGFloat = 345
     @State private var showLater = false
-    @FocusState private var addFocused: Bool
+    /// The app is tidying up by itself, so what it saves isn't you.
+    @State private var tidying = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.dynamicTypeSize) private var type
@@ -47,6 +50,11 @@ struct FocusView: View {
     @State private var cheers = 0
 
     private let autoTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+
+    init() {
+        let today = Calendar.current.startOfDay(for: .now)
+        _tasks = Query(filter: #Predicate<TaskItem> { !$0.done || ($0.doneAt != nil && $0.doneAt! >= today) }, sort: \TaskItem.createdAt)
+    }
 
     private var current: Mode? { modes.first { $0.id == app.shownID } ?? modes.first }
     /// The clock's mode, when it's running somewhere other than the mode on screen.
@@ -86,7 +94,7 @@ struct FocusView: View {
             CaptureSheet(defaultMode: current?.id, defaultProject: projectFilter)
                 .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showModes, onDismiss: { app.refresh(); Nudges.reschedule(ctx) }) { ModesSheet() }
+        .sheet(isPresented: $showModes, onDismiss: { app.refresh(); Nudges.reschedule(ctx); SimpleComplexShortcuts.updateAppShortcutParameters() }) { ModesSheet() }
         .sheet(isPresented: $showWrap) { WrapSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showYear) { YearSheet() }
         .sheet(isPresented: $showExport) { ExportSheet() }
@@ -125,7 +133,8 @@ struct FocusView: View {
             GrokLink.settleCalendarChoice()
             Store.migratePalette(ctx)
             Store.migrateOrange(ctx)
-            Store.resetRoutines(ctx)
+            // Siri learns the modes' names: "Start Study in Dot Points".
+            SimpleComplexShortcuts.updateAppShortcutParameters()
             catchUp()
             app.refresh()
             Nudges.reschedule(ctx)
@@ -144,9 +153,11 @@ struct FocusView: View {
             WidgetCenter.shared.reloadTimelines(ofKind: "Habits")
             // The end-of-block line says how many tasks you did.
             Nudges.scheduleBlock(ctx)
+            // Ticking, adding or logging something is as good as a tap on the clock.
+            if !tidying && UIApplication.shared.applicationState == .active { Clock.used(ctx) }
         }
         // iCloud has brought modes in.
-        .onChange(of: modes.count) { _, _ in Store.tidySeeds(ctx); Store.leaveGoneModes(ctx); app.refresh() }
+        .onChange(of: modes.count) { _, _ in Store.tidySeeds(ctx); Store.leaveGoneModes(ctx); app.refresh(); SimpleComplexShortcuts.updateAppShortcutParameters() }
         .onReceive(autoTimer) { _ in runAuto() }
         // Paused or switched from the watch, a notification, a place: show it straight away.
         .onReceive(NotificationCenter.default.publisher(for: WatchLink.clockChanged)) { _ in app.refresh() }
@@ -531,7 +542,7 @@ struct FocusView: View {
             }
             .accessibilityLabel("Open time and history")
 
-            Deck(mode: m?.id, openWrap: { showWrap = true }, openWeek: { showTime = .week }).id(m?.id)
+            Deck(mode: m?.id, openWrap: { showWrap = true }, openWeek: { showTime = .week }, openTask: { openTask = $0 }).id(m?.id)
 
             HabitStrip { openTask = $0 }
 
@@ -590,15 +601,8 @@ struct FocusView: View {
             }
             .padding(.top, 4)
 
-            HStack(spacing: 14) {
-                Image(systemName: "plus").foregroundStyle(Color.mute).frame(width: 26)
-                TextField(projectFilter.flatMap { id in modeProjects.first { $0.id == id }?.name }.map { "Task for \($0)" } ?? "Task for \(m?.name ?? "this mode")",
-                          text: $newTask)
-                    .focused($addFocused)
-                    .submitLabel(.done)
-                    .onSubmit(addTask)
-            }
-            .padding(.vertical, 16)
+            AddLine(prompt: "Task for \(picked?.name ?? m?.name ?? "this mode")", draft: draft, add: addTask)
+                .padding(.vertical, 16)
 
             later
 
@@ -761,14 +765,12 @@ struct FocusView: View {
         select(modes[(i + d + modes.count) % modes.count])
     }
 
-    private func addTask() {
-        let t = CaptureParser.clean(newTask)
-        guard !t.isEmpty, let m = current else { return }
+    private func addTask(_ line: String) -> Bool {
+        let t = CaptureParser.clean(line)
+        guard !t.isEmpty, let m = current else { return false }
         let mode = m.id, project = projectFilter, ctx = ctx
         let added = QuickAdd.add(t, mode: mode, project: project, ctx)
         try? ctx.save()
-        newTask = ""
-        addFocused = true
         // Read a day or a project off it: say so, with a way back to what you typed.
         if let note = added.note {
             let task = added.task
@@ -777,6 +779,7 @@ struct FocusView: View {
                 try? ctx.save()
             }
         }
+        return true
     }
 
     /// The new mode's colour pours out of its dot; without a dot to pour from (or with Reduce Motion) it fades.
@@ -846,17 +849,36 @@ struct FocusView: View {
 
     /// Opening the app, in the order things happened: an event that ended, a clock left running, then anything due now.
     private func catchUp() {
-        if let msg = CalendarSwitch.settle(ctx) { app.refresh(); app.show(msg) }
+        let since = Clock.runningSince
+        if let msg = CalendarSwitch.settle(ctx) {
+            // It stopped at the event's end. If that was a little while ago, a card asks about the time since.
+            Clock.askAfterEvent(since: since, ctx)
+            app.refresh()
+            app.show(msg)
+        }
         checkStill()
         runAuto()
     }
 
     private func runAuto() {
+        tidying = true
+        defer { tidying = false }
         Store.tidySeeds(ctx)
         Store.leaveGoneModes(ctx)
         Store.resetRoutines(ctx)
         if let msg = CalendarSwitch.check(ctx) { app.refresh(); app.show(msg) }
-        if let m = Clock.autoCheck(ctx) { app.refresh(); app.show("Auto-switched to \(m.name)") }
+        if let m = Clock.autoCheck(ctx) {
+            app.refresh()
+            // Caught up late: it starts from now, and one tap takes it back to the time it was set for.
+            if let due = Clock.autoDue, Date.now.timeIntervalSince(due) >= 120 {
+                app.show("Auto-switched to \(m.name)", button: "Count from \(due.formatted(date: .omitted, time: .shortened))") { [ctx, app] in
+                    Clock.countFrom(due, ctx)
+                    app.refresh()
+                }
+            } else {
+                app.show("Auto-switched to \(m.name)")
+            }
+        }
     }
 
     /// simplecomplex://mode/build switches to that mode and starts the clock.
@@ -866,6 +888,28 @@ struct FocusView: View {
         Clock.settle(ctx)
         Clock.start(m.id, ctx)
         app.refresh()
+    }
+}
+
+/// The line at the end of the list for typing a task. It holds its own text, so typing stays quick on a long list.
+private struct AddLine: View {
+    /// Outlives the line, which goes while the phone is on its side.
+    @Observable final class Draft { var text = "" }
+
+    let prompt: String
+    @Bindable var draft: Draft
+    /// Whether there was something to add.
+    let add: (String) -> Bool
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "plus").foregroundStyle(Color.mute).frame(width: 26)
+            TextField(prompt, text: $draft.text)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit { if add(draft.text) { draft.text = ""; focused = true } }
+        }
     }
 }
 
@@ -920,13 +964,13 @@ struct TaskRow: View {
         app.show("Moved to \(m.name)") { copy.putBack(ctx) }
     }
 
-    /// Doing this now: the clock starts (or moves) here, counting toward the task's project.
-    private func startHere() {
-        Clock.count(task.projectID, in: task.modeID, ctx)
-        app.viewID = nil
-        app.refresh()
-        let project = task.projectID.flatMap { id in Store.projects(ctx).first { $0.id == id }?.name }
-        app.show("Clock on \(project ?? modes.first { $0.id == task.modeID }?.name ?? "it")")
+    private func startHere() { app.start(task, ctx) }
+
+    private func tomorrow() {
+        let copy = TaskCopy(task), ctx = ctx
+        withAnimation(.snappy) { task.focusDay = DayWrap.tomorrowKey() }
+        try? ctx.save()
+        app.show("Planned for tomorrow") { copy.putBack(ctx) }
     }
 
     var body: some View {
@@ -1031,7 +1075,8 @@ struct TaskRow: View {
                 }
                 if let sub = subline {
                     HStack(spacing: 4) {
-                        if task.isFocus() { Image(systemName: "sun.max.fill").font(.system(size: 10, weight: .semibold)) }
+                        if locked { Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold)) }
+                        else if task.isFocus() { Image(systemName: "sun.max.fill").font(.system(size: 10, weight: .semibold)) }
                         else if task.repeats { Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)) }
                         Text(sub)
                     }
@@ -1073,7 +1118,10 @@ struct TaskRow: View {
                 Button { startHere() } label: { Label("Start the clock on this", systemImage: "play") }
             }
             Button(action: open) {
-                Label(task.hasDetail ? "Open" : "Add steps or a note", systemImage: "list.bullet")
+                Label(task.hasDetail ? "Open" : "Day, project, steps…", systemImage: "list.bullet")
+            }
+            if !task.done && !task.repeats && task.focusDay != DayWrap.tomorrowKey() {
+                Button { tomorrow() } label: { Label("Tomorrow", systemImage: "sunrise") }
             }
             Menu("Move to") {
                 ForEach(modes.filter { $0.id != task.modeID }) { m in
@@ -1100,15 +1148,21 @@ struct TaskRow: View {
         }
     }
 
+    /// One of the three locked in for today or a day to come.
+    private var locked: Bool { !task.done && task.focusDay >= TaskItem.dayKey(.now) && task.lock(on: task.focusDay) != nil }
+
     /// "Every day · 3 of 4 steps", "from yesterday", "open 4 days", or nothing.
     private var subline: String? {
         var parts: [String] = []
-        if task.isFocus() { parts.append("Today") }
-        if let day = task.plannedLabel() { parts.append(day) }
+        if task.isFocus() { parts.append(locked ? "Locked in" : "Today") }
+        if let day = task.plannedLabel() { parts.append(locked ? "Locked in for \(day == "Tomorrow" ? "tomorrow" : day)" : day) }
         if task.repeats { parts.append(Weekday.label(task.repeatSet)) }
         let p = task.progress()
         if p.1 > 0 { parts.append(task.done ? "\(p.1) steps" : "\(p.0) of \(p.1) steps") }
-        switch task.daysOpen() {
+        // Planned for a day that's gone: say which, rather than how long it has been open.
+        let missed = task.missedLabel()
+        if let missed { parts.append(missed) }
+        switch missed == nil ? task.daysOpen() : 0 {
         case 0: break
         case 1: parts.append("from yesterday")
         case let d: parts.append("open \(d) days")

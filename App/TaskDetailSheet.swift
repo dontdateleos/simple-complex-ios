@@ -13,6 +13,7 @@ struct TaskDetailSheet: View {
     @State private var deleting = false
     @State private var newStep = ""
     @State private var customDays = false
+    @State private var pickingDay = false
     @FocusState private var stepFocused: Bool
 
     private var mode: Mode? { modes.first { $0.id == task.modeID } }
@@ -50,6 +51,15 @@ struct TaskDetailSheet: View {
                         guard !$0.isEmpty else { return }
                         task.setRepeat($0); save()
                     }))
+                }
+
+                if pickingDay && !task.repeats && !task.done {
+                    DatePicker("Day", selection: Binding(get: { TaskItem.day(task.focusDay) ?? .now }, set: {
+                        task.focusDay = TaskItem.dayKey($0); save()
+                        withAnimation(.snappy) { pickingDay = false }
+                    }), in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(Palette.isLight(mode?.colorHex ?? "#2626D1") ? Color.ink : Palette.dot(mode?.colorHex ?? "#2626D1"))
                 }
 
                 if task.counted { counter }
@@ -146,7 +156,7 @@ struct TaskDetailSheet: View {
                         Image(systemName: "circle.grid.2x2")
                         Text("Every mode")
                     } else {
-                        RoughCircle().fill(tint).frame(width: 10, height: 10)
+                        RoughCircle().fill(Palette.dot(mode?.colorHex ?? "#2626D1")).frame(width: 10, height: 10)
                             .overlay(RoughCircle().stroke(Color.mute.opacity(0.5), lineWidth: 1))
                         // On something that repeats, "Off only" pairs with "Every mode", and can't be read as a switch that's off.
                         Text(mode.map { task.repeats ? "\($0.name) only" : $0.name } ?? "Mode")
@@ -197,10 +207,11 @@ struct TaskDetailSheet: View {
         return Menu {
             ForEach(0..<7, id: \.self) { n in
                 let d = cal.date(byAdding: .day, value: n, to: .now)!
-                Button(n == 0 ? "Today" : n == 1 ? "Tomorrow" : d.formatted(.dateTime.weekday(.wide))) { task.focusDay = TaskItem.dayKey(d); save() }
+                Button(n == 0 ? "Today" : n == 1 ? "Tomorrow" : d.formatted(.dateTime.weekday(.wide))) { task.focusDay = TaskItem.dayKey(d); pickingDay = false; save() }
             }
+            Button("Choose a date…") { withAnimation(.snappy) { pickingDay = true } }
             Divider()
-            Button("No day") { task.focusDay = ""; save() }
+            Button("No day") { task.focusDay = ""; pickingDay = false; save() }
         } label: {
             chip(task.isFocus() ? "Today" : task.plannedLabel() ?? "No day", systemImage: "calendar")
         }

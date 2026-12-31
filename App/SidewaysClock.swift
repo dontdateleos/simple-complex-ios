@@ -7,7 +7,7 @@ struct SidewaysClock: View {
     @Environment(\.modelContext) private var ctx
     @Environment(AppModel.self) private var app
     @Query(filter: Mode.live, sort: \Mode.order) private var modes: [Mode]
-    @Query(sort: \TaskItem.createdAt) private var tasks: [TaskItem]
+    @Query(filter: #Predicate<TaskItem> { !$0.done }, sort: \TaskItem.createdAt) private var tasks: [TaskItem]
     @Query private var projects: [Project]
 
     /// The mode on screen, which can be one you're only looking at, as on the upright screen.
@@ -19,8 +19,7 @@ struct SidewaysClock: View {
 
     /// The task at the top of this mode's list.
     private var next: TaskItem? {
-        tasks.filter { $0.modeID == mode?.id && !$0.done && !$0.isHabit && $0.isDue() }
-            .min { ($0.isFocus() ? 0 : 1, $0.sortKey) < ($1.isFocus() ? 0 : 1, $1.sortKey) }
+        TaskOrder.sorted(tasks.filter { $0.modeID == mode?.id && !$0.isHabit && $0.isDue() }).first
     }
 
     var body: some View {

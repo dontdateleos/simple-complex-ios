@@ -41,6 +41,52 @@ final class ListTests: ClockCase {
         XCTAssertEqual(TaskOrder.sorted(list).map(\.title), ["c", "b", "a"])
     }
 
+    // MARK: Tomorrow's three
+
+    func testLockingInThree() throws {
+        let list = [add("a", 0), add("b", 1), add("c", 2), add("d", 3)]
+        let day = TaskItem.dayKey(.now.addingTimeInterval(86400))
+        func picks() -> [TaskItem] { LockIn.picks(list, on: day) }
+        XCTAssertTrue(LockIn.add(list[2], on: day, to: picks()))
+        XCTAssertTrue(LockIn.add(list[0], on: day, to: picks()))
+        XCTAssertFalse(LockIn.add(list[0], on: day, to: picks()), "once each")
+        XCTAssertTrue(LockIn.add(list[3], on: day, to: picks()))
+        XCTAssertFalse(LockIn.add(list[1], on: day, to: picks()), "three is the most")
+        XCTAssertEqual(picks().map(\.title), ["c", "a", "d"])
+        LockIn.remove(list[2], on: day, from: picks())
+        XCTAssertEqual(picks().map(\.title), ["a", "d"])
+        XCTAssertEqual(list[2].focusDay, "", "back where it was")
+        XCTAssertEqual(picks().map { $0.lock(on: day) }, [1, 2])
+        // Planned for another day since: it's not one of the three, and it wasn't done.
+        list[3].setDone(true)
+        list[0].focusDay = "2099-01-01"
+        XCTAssertEqual(picks().map(\.title), ["d"])
+        XCTAssertEqual(LockIn.result(list, on: day).done, 1)
+        XCTAssertEqual(LockIn.result(list, on: day).of, 2)
+    }
+
+    func testTheThreeLeadTheirListInOrder() {
+        let list = [add("a", 0), add("b", 1), add("c", 2), add("d", 3)]
+        let today = TaskItem.dayKey(.now)
+        list[0].focusDay = today
+        LockIn.add(list[3], on: today, to: [])
+        LockIn.add(list[1], on: today, to: [list[3]])
+        XCTAssertEqual(TaskOrder.sorted(list).map(\.title), ["d", "b", "a", "c"])
+        TaskOrder.place(list[1], after: false, of: list[3], in: list)
+        XCTAssertEqual(TaskOrder.sorted(list).map(\.title), ["b", "d", "a", "c"])
+        list[1].setDone(true)
+        XCTAssertEqual(TaskOrder.sorted(list).map(\.title), ["d", "a", "c", "b"])
+    }
+
+    func testAMissedDayStaysNearTheTop() {
+        let list = [add("a", 0), add("b", 1)]
+        list[1].focusDay = TaskItem.dayKey(Calendar.current.date(byAdding: .day, value: -1, to: .now)!)
+        XCTAssertEqual(list[1].missedLabel(), "from yesterday")
+        XCTAssertEqual(TaskOrder.sorted(list).map(\.title), ["b", "a"])
+        list[1].focusDay = TaskItem.dayKey(Calendar.current.date(byAdding: .day, value: -9, to: .now)!)
+        XCTAssertNil(list[1].missedLabel())
+    }
+
     func testAnOldSymbolIsNotAPlace() {
         let t = add("a", 0)
         t.symbol = "drop.fill"

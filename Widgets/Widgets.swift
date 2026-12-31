@@ -25,26 +25,48 @@ struct ModeProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ModeEntry) -> Void) {
-        Task { @MainActor in completion(entry()) }
+        Task { @MainActor in completion(Now().entry(at: .now)) }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ModeEntry>) -> Void) {
         Task { @MainActor in
-            // Rings move on their own while the clock runs; refresh every 10 minutes so they stay close.
-            completion(Timeline(entries: [entry()], policy: .after(.now.addingTimeInterval(600))))
+            // The app redraws this whenever the clock changes, and what comes next is known, so it's drawn ahead rather
+            // than asked for: the ring every ten minutes while the clock runs, and the new day's zeros at midnight.
+            let now = Now()
+            let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now.date))!
+            var dates = [now.date]
+            if now.since != nil { dates += (1...12).map { now.date.addingTimeInterval(TimeInterval($0 * 600)) } }
+            let end = dates.last!
+            if now.since == nil || midnight < end { dates.append(midnight) }
+            completion(Timeline(entries: dates.sorted().map { now.entry(at: $0) }, policy: now.since == nil ? .after(midnight.addingTimeInterval(60)) : .atEnd))
         }
     }
 
+    /// The clock as it is now, from which any later moment can be drawn.
     @MainActor
-    private func entry() -> ModeEntry {
-        let ctx = ModelContext(Store.container)
-        let totals = Clock.totals(on: .now, ctx)
-        let modes = Store.modes(ctx).map {
-            ModeSnapshot(id: $0.id, name: $0.name, hex: $0.colorHex, progress: min((totals[$0.id] ?? 0) / Clock.goal(for: $0), 1))
+    private struct Now {
+        let date = Date.now
+        let since = Clock.runningSince
+        let active = Clock.activeModeID
+        let modes: [(id: UUID, name: String, hex: String, today: TimeInterval, goal: TimeInterval)]
+
+        init() {
+            let ctx = ModelContext(Store.container)
+            let totals = Clock.totals(on: .now, ctx)
+            modes = Store.modes(ctx).map { ($0.id, $0.name, $0.colorHex, totals[$0.id] ?? 0, Clock.goal(for: $0)) }
         }
-        let current = modes.first { $0.id == Clock.activeModeID } ?? modes.first
-        return ModeEntry(date: .now, current: current, runningSince: Clock.runningSince,
-                         today: current.map { totals[$0.id] ?? 0 } ?? 0, modes: modes)
+
+        func entry(at then: Date) -> ModeEntry {
+            let sameDay = Calendar.current.isDate(then, inSameDayAs: date)
+            let time = { (id: UUID, today: TimeInterval) -> TimeInterval in
+                let ran = since == nil || id != active ? 0 : then.timeIntervalSince(sameDay ? date : Calendar.current.startOfDay(for: then))
+                return (sameDay ? today : 0) + ran
+            }
+            let snaps = modes.map { ModeSnapshot(id: $0.id, name: $0.name, hex: $0.hex, progress: min(time($0.id, $0.today) / $0.goal, 1)) }
+            let i = modes.firstIndex { $0.id == active } ?? 0
+            return ModeEntry(date: then, current: snaps.indices.contains(i) ? snaps[i] : nil, runningSince: since,
+                             today: modes.indices.contains(i) ? time(modes[i].id, modes[i].today) : 0, modes: snaps)
+        }
     }
 }
 

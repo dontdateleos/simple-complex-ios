@@ -22,6 +22,7 @@ create table if not exists public.sc_devices (
   created_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now()
 );
+create index if not exists sc_devices_created_idx on public.sc_devices (created_at);
 
 -- ---------- the summary the phone uploads ----------
 create table if not exists public.sc_snapshots (
@@ -70,20 +71,22 @@ revoke all on public.sc_devices, public.sc_snapshots, public.sc_keys, public.sc_
 
 -- ---------- helpers ----------
 
--- The phone's device row; made on first use. The code is 'scd_' plus 64 hex characters.
+-- The phone's row, or null when it has none. The code is 'scd_' plus 64 hex characters.
 create or replace function public._sc_device(p_device text)
 returns uuid language plpgsql security definer set search_path = public, extensions as $$
-declare h text; did uuid;
+declare did uuid;
 begin
   if p_device is null or p_device !~ '^scd_[0-9a-f]{64}$' then raise exception 'invalid device'; end if;
-  h := encode(extensions.digest(p_device, 'sha256'), 'hex');
-  update public.sc_devices set last_seen_at = now() where secret_hash = h returning id into did;
-  if did is null then
-    insert into public.sc_devices (secret_hash) values (h)
-    on conflict (secret_hash) do update set last_seen_at = now() returning id into did;
-  end if;
+  update public.sc_devices set last_seen_at = now()
+   where secret_hash = encode(extensions.digest(p_device, 'sha256'), 'hex') returning id into did;
   return did;
 end $$;
+
+-- Whether any of the phone's keys can read its summary.
+create or replace function public._sc_has_reader(p_did uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.sc_keys where device_id = p_did and can_read and not revoked);
+$$;
 
 create or replace function public._sc_key(p_token text, p_need_read boolean, out did uuid, out kid uuid, out klabel text)
 language plpgsql security definer set search_path = public, extensions as $$
@@ -106,16 +109,28 @@ declare did uuid := public._sc_device(p_device); t timestamptz := now();
 begin
   if jsonb_typeof(p_data) is distinct from 'object' then raise exception 'data must be an object'; end if;
   if pg_column_size(p_data) > 500000 then raise exception 'summary too large'; end if;
+  if did is null or not public._sc_has_reader(did) then
+    -- An empty one is the app clearing what's here.
+    if p_data = '{}'::jsonb then delete from public.sc_snapshots where device_id = did; return t; end if;
+    raise exception 'no key can read this';
+  end if;
   insert into public.sc_snapshots (device_id, data, pushed_at) values (did, p_data, t)
   on conflict (device_id) do update set data = excluded.data, pushed_at = excluded.pushed_at;
   return t;
 end $$;
 
--- A new key. The raw key comes back once and is never kept.
+-- A new key. The raw key comes back once and is never kept. The first one makes the phone's row.
 create or replace function public.sc_create_key(p_device text, p_label text, p_read boolean)
 returns text language plpgsql security definer set search_path = public, extensions as $$
 declare did uuid := public._sc_device(p_device); raw text; l text := nullif(trim(coalesce(p_label, '')), '');
 begin
+  if did is null then
+    if (select count(*) from public.sc_devices where created_at > now() - interval '1 hour') >= 300 then
+      raise exception 'Too many new phones just now. Try again in an hour.';
+    end if;
+    insert into public.sc_devices (secret_hash) values (encode(extensions.digest(p_device, 'sha256'), 'hex'))
+    on conflict (secret_hash) do update set last_seen_at = now() returning id into did;
+  end if;
   if (select count(*) from public.sc_keys where device_id = did and not revoked) >= 10 then
     raise exception 'That''s ten keys. Revoke one first.';
   end if;
@@ -139,10 +154,13 @@ begin
   return j;
 end $$;
 
+-- Revoke a key. With no key left that can read, the summary goes too.
 create or replace function public.sc_revoke_key(p_device text, p_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
+declare did uuid := public._sc_device(p_device);
 begin
-  update public.sc_keys set revoked = true where id = p_id and device_id = public._sc_device(p_device);
+  update public.sc_keys set revoked = true where id = p_id and device_id = did;
+  if not public._sc_has_reader(did) then delete from public.sc_snapshots where device_id = did; end if;
 end $$;
 
 -- Suggestions waiting for Add or Let go.
@@ -256,7 +274,7 @@ begin
   return jsonb_build_object('ok', true, 'id', sid, 'status', 'waiting');
 end $$;
 
--- See what happened to recent suggestions.
+-- See what happened to the suggestions this key sent.
 create or replace function public.sc_suggestions(p_token text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare k record; j jsonb;
@@ -264,12 +282,13 @@ begin
   select * into k from public._sc_key(p_token, false);
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'type', type, 'payload', payload, 'note', note, 'status', status,
                                                'created_at', created_at, 'decided_at', decided_at) order by created_at desc), '[]'::jsonb)
-    into j from (select * from public.sc_suggestions where device_id = k.did order by created_at desc limit 30) s;
+    into j from (select * from public.sc_suggestions where device_id = k.did and key_id = k.kid order by created_at desc limit 30) s;
   return j;
 end $$;
 
 -- ---------- who can call what ----------
 revoke all on function public._sc_device(text) from public, anon, authenticated;
+revoke all on function public._sc_has_reader(uuid) from public, anon, authenticated;
 revoke all on function public._sc_key(text, boolean) from public, anon, authenticated;
 revoke all on function public.sc_push(text, jsonb) from public;
 revoke all on function public.sc_create_key(text, text, boolean) from public;

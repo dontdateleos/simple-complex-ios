@@ -121,6 +121,13 @@ jobs:
           shot n-add      -shots add -shotMode Build
           shot n-seven    -shots focus -shotMode Build -shotModes 7
           shot n-eleven   -shots focus -shotMode Build -shotModes 11
+          shot v-three    -shots focus -shotMode Build -shotThree 1
+          shot v-three-on -shots focus -shotMode Build -shotThree 1 -shotRunning 12
+          shot v-lock     -shots wrap -shotMode Build -shotEvening 1 -shotThree 1 -shotPicks 1
+          shot v-locked   -shots wrap -shotMode Build -shotEvening 1 -shotPicks 3
+          shot v-glance   -shots glance -shotMode Build -shotRunning 42
+          shot v-grok     -shots grok -shotMode Build
+          shot v-review   -shots focus -shotMode Build -shotReview 1
           shot v-later    -shots focus -shotMode Admin -shotLater 1
           shot v-week     -shots week -shotMode Build
           shot v-history  -shots history -shotMode Build
@@ -141,6 +148,8 @@ jobs:
           shot n-xl-welcome -shots focus -shotMode Build -shotWelcome 1
           shot n-xl-swipe   -shots swipe -shotMode Build
           shot v-xl-time    -shots time -shotMode Build
+          shot v-xl-three   -shots focus -shotMode Build -shotThree 1
+          shot v-xl-lock    -shots wrap -shotMode Build -shotEvening 1 -shotPicks 2
           shot v-xl-day     -shots day -shotMode Build
           shot n-xl-capture -shots capture -shotMode Admin -shotWords 1
           shot n-xl-modes   -shots modes -shotMode Build
@@ -166,6 +175,8 @@ jobs:
           shot d1-build   -shots focus -shotMode Build
           shot d2-work    -shots focus -shotMode Work -shotRunning 23
           shot d3-time    -shots time -shotMode Build
+          shot v-d-time   -shots time -shotMode Build
+          shot v-d-lock   -shots wrap -shotMode Work -shotEvening 1 -shotPicks 1
           shot d17-split  -shots time -shotMode Build -shotSplit 1
           shot d18-ask    -shots focus -shotMode Build -shotAsk 1
           shot d4-capture -shots capture -shotMode Build
